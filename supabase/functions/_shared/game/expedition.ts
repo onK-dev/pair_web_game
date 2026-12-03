@@ -16,6 +16,7 @@ import type {
   EnemyDef,
   Encounter,
   EquipSlot,
+  ExpeditionStep,
   Expedition,
   ExpeditionMode,
   ExpeditionResult,
@@ -238,7 +239,8 @@ function fight(
       if (weapon) weaponUsed = true;
       const verb = ["내리쳤다", "후려쳤다", "찔렀다"][randInt(rng, 0, 2)];
       if (!weapon) {
-        const text = weaponNamed ? `다시 맨손으로 ${verb} (-${dmg}).` : `${josa(N, "은/는")} 맨손으로 ${josa(E, "을/를")} ${verb} (-${dmg}).`;
+        const fist = ["주먹을 휘둘렀다", "발로 걷어찼다", "어깨로 들이받았다"][randInt(rng, 0, 2)];
+        const text = weaponNamed ? `${josa(N, "이/가")} 다시 ${fist} (-${dmg}).` : `${josa(N, "은/는")} 맨손으로 ${josa(E, "을/를")} 상대했다. ${fist} (-${dmg}).`;
         weaponNamed = true;
         lines.push({ kind: "attack", text });
       } else if (!weaponNamed) {
@@ -246,7 +248,7 @@ function fight(
         const owner = weapon.maker !== N ? `${josa(weapon.maker, "이/가")} 만들어 준 ` : "";
         lines.push({ kind: "attack", text: `${josa(N, "은/는")} ${owner}${josa(gearName(weapon), "을/를")} 고쳐 쥐고 ${josa(E, "을/를")} ${verb} (-${dmg}).` });
       } else {
-        lines.push({ kind: "attack", text: `다시 ${josa(equipShort(weapon), "으로/로")} ${verb} (-${dmg}).` });
+        lines.push({ kind: "attack", text: `${josa(N, "이/가")} 다시 ${josa(equipShort(weapon), "으로/로")} ${verb} (-${dmg}).` });
       }
     } else {
       lines.push({ kind: "miss", text: `${josa(N, "이/가")} 휘두른 공격이 빗나갔다.` });
@@ -312,6 +314,7 @@ export function resolveExpedition(expedition: Expedition, character: Character, 
   const hungry = expedition.rations.length < RATIONS_NEEDED[expedition.durationHours];
   const beats: string[] = [];
   const encounters: Encounter[] = [];
+  const steps: ExpeditionStep[] = [];
 
   const st: FightState = {
     hp: character.hp,
@@ -343,6 +346,10 @@ export function resolveExpedition(expedition: Expedition, character: Character, 
     if (entry.tag === "hunt" && expedition.mode === "hunt") qty += 1 + eff.huntBonus;
     if (chance(rng, eff.lootBonus + rules.lootBonus)) qty += 1;
     st.loot.push({ itemId: entry.itemId, qty });
+    steps.push({
+      t: "search", roll: i, itemId: entry.itemId, qty,
+      hunted: entry.tag === "hunt" && expedition.mode === "hunt", specialty: entry.tag === specialty,
+    });
 
     if (enemyTable.length > 0 && chance(rng, encounterChance)) {
       const enemy = enemyById(weightedPick(rng, enemyTable).enemyId);
@@ -350,6 +357,7 @@ export function resolveExpedition(expedition: Expedition, character: Character, 
       if (enc.outcome === "down") down = true;
       else eatIfLow(character, st, enc.lines);
       encounters.push(enc);
+      steps.push({ t: "fight", roll: i, encounter: encounters.length - 1 });
     }
   }
 
@@ -358,7 +366,9 @@ export function resolveExpedition(expedition: Expedition, character: Character, 
   let foundCache = false;
   if (!down && chance(rng, 0.1 + character.stats.senses * 0.01 + effEnd.cacheBonus)) {
     const entry = weightedPick(rng, table);
-    st.loot.push({ itemId: entry.itemId, qty: randInt(rng, entry.min, entry.max) * 2 });
+    const cacheQty = randInt(rng, entry.min, entry.max) * 2;
+    st.loot.push({ itemId: entry.itemId, qty: cacheQty });
+    steps.push({ t: "cache", itemId: entry.itemId, qty: cacheQty });
     beats.push("found_cache");
     foundCache = true;
   }
@@ -368,6 +378,7 @@ export function resolveExpedition(expedition: Expedition, character: Character, 
   const unknown = EQUIPMENT.filter((e) => e.blueprintZone === zone.id && !shelter.blueprints.includes(e.id));
   if (!down && unknown.length > 0 && chance(rng, 0.12 + (foundCache ? 0.35 : 0))) {
     blueprintFound = unknown[randInt(rng, 0, unknown.length - 1)].id;
+    steps.push({ t: "blueprint", id: blueprintFound });
     beats.push("found_blueprint");
   }
 
@@ -434,6 +445,7 @@ export function resolveExpedition(expedition: Expedition, character: Character, 
     encounters,
     blueprintFound,
     eaten: st.eaten,
+    steps,
   };
 
   return {

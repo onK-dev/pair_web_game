@@ -68,6 +68,25 @@ create table public.shelter_log (
   created_at timestamptz not null default now()
 );
 
+-- 실시간 원정 기록: 원정 출발 서버 함수가 결과를 미리 계산해 한 줄씩 넣는다.
+-- 읽기 정책이 reveal_at <= now() 인 줄만 보여 주므로, 앞으로 일어날 일은 미리 볼 수 없다.
+create table public.expedition_events (
+  id bigint generated always as identity primary key,
+  expedition_id uuid not null references public.expeditions(id) on delete cascade,
+  party_id uuid not null references public.parties(id) on delete cascade,
+  reveal_at timestamptz not null,
+  kind text not null,
+  text text not null
+);
+create index expedition_events_reveal on public.expedition_events (expedition_id, reveal_at);
+
+-- 출발 때 미리 계산한 원정 결과 (서버만 읽는다. 플레이어 읽기 정책 없음)
+create table public.expedition_outcomes (
+  expedition_id uuid primary key references public.expeditions(id) on delete cascade,
+  result jsonb not null,
+  character_state jsonb not null
+);
+
 -- 작업대 제작·수리·강화가 끝나면 남는 작업 일지
 create table public.craft_notes (
   id text primary key,
@@ -101,6 +120,8 @@ alter table public.expeditions enable row level security;
 alter table public.reports enable row level security;
 alter table public.shelter_log enable row level security;
 alter table public.craft_notes enable row level security;
+alter table public.expedition_events enable row level security;
+alter table public.expedition_outcomes enable row level security;
 alter table public.push_subscriptions enable row level security;
 
 create policy "party read" on public.parties for select using (public.is_party_member(id));
@@ -110,6 +131,8 @@ create policy "expeditions read" on public.expeditions for select using (public.
 create policy "reports read" on public.reports for select using (public.is_party_member(party_id));
 create policy "shelter log read" on public.shelter_log for select using (public.is_party_member(party_id));
 create policy "craft notes read" on public.craft_notes for select using (public.is_party_member(party_id));
+create policy "expedition events revealed" on public.expedition_events for select
+  using (public.is_party_member(party_id) and reveal_at <= now());
 -- 푸시 구독은 본인 것만 등록·삭제
 create policy "own push subs" on public.push_subscriptions for all
   using (user_id = auth.uid()) with check (user_id = auth.uid());

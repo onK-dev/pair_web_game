@@ -23,10 +23,12 @@ import {
   type Expedition,
   type FacilityDef,
   type Inventory,
+  type TimelineEntry,
 } from "@game";
 import type { DemoGame, PlayerId } from "../demo/useDemoGame";
 import { formatClock, formatRemaining, itemName } from "./format";
 import { ReportCard } from "./ReportCard";
+import { latestLine } from "./LiveLog";
 
 const SHORT_JOB = { medic: "의무병", mechanic: "정비공" } as const;
 
@@ -52,8 +54,8 @@ export function ShelterTab({ game, flash }: { game: DemoGame; flash: (msg: strin
           생장피에드포르 외곽. 젖은 돌벽 사이로 와인통 냄새가 남아 있다.
           {builtCount === 0 ? " 아직은 짐을 쌓아 둔 창고일 뿐이다." : ` 시설 ${builtCount}개가 자리를 잡았다.`}
         </p>
-        <ExpeditionLine label={`${character.name}(나)`} exp={activeExpedition} now={now} />
-        <ExpeditionLine label={partnerCharacter.name} exp={partnerExpedition} now={now} />
+        <ExpeditionLine label={`${character.name}(나)`} exp={activeExpedition} now={now} timeline={activeExpedition ? game.timelineOf(activeExpedition.id) : []} />
+        <ExpeditionLine label={partnerCharacter.name} exp={partnerExpedition} now={now} timeline={partnerExpedition ? game.timelineOf(partnerExpedition.id) : []} />
         {isInjured(partnerCharacter, now) && (
           <p className="warn">{josa(partnerCharacter.name, "이/가")} 다쳐서 쉬고 있다.</p>
         )}
@@ -368,7 +370,7 @@ function GearList({ c, label, actions }: { c: Character; label: string; actions?
   );
 }
 
-function ExpeditionLine({ label, exp, now }: { label: string; exp: Expedition | null; now: number }) {
+function ExpeditionLine({ label, exp, now, timeline }: { label: string; exp: Expedition | null; now: number; timeline: TimelineEntry[] }) {
   if (!exp) {
     return (
       <div className="exp-line">
@@ -377,6 +379,7 @@ function ExpeditionLine({ label, exp, now }: { label: string; exp: Expedition | 
       </div>
     );
   }
+  const last = latestLine(timeline, exp.startedAt, now);
   const total = exp.endsAt - exp.startedAt;
   const pct = Math.min(100, Math.round(((now - exp.startedAt) / total) * 100));
   return (
@@ -388,6 +391,7 @@ function ExpeditionLine({ label, exp, now }: { label: string; exp: Expedition | 
       <div className="meter-track thin">
         <div className="meter-fill meter-xp" style={{ width: `${pct}%` }} />
       </div>
+      {last && <div className={`radio small ll-${last.kind}`}>“{last.text}”</div>}
     </div>
   );
 }

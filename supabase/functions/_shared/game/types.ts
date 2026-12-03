@@ -276,6 +276,23 @@ export interface ExpeditionResult {
   blueprintFound: string | null;
   /** 원정 중 먹은 식량 */
   eaten: string[];
+  /** 원정 중 일어난 일의 순서 (실시간 원정 기록을 만들 때 쓴다) */
+  steps: ExpeditionStep[];
+}
+
+export type ExpeditionStep =
+  | { t: "search"; roll: number; itemId: string; qty: number; hunted: boolean; specialty: boolean }
+  | { t: "fight"; roll: number; encounter: number }
+  | { t: "cache"; itemId: string; qty: number }
+  | { t: "blueprint"; id: string };
+
+/** 실시간 원정 기록 한 줄. at은 출발 시각부터의 경과(ms) */
+export interface TimelineEntry {
+  at: number;
+  kind: "depart" | "travel" | "search" | "combat" | "find" | "return" | "down";
+  /** 전투 줄이면 세부 종류 (공격, 피격, 막음 등). 화면 색 구분용 */
+  combat?: CombatLine["kind"];
+  text: string;
 }
 
 export interface Report {
@@ -287,4 +304,6 @@ export interface Report {
   narration: string;
   /** "llm" 또는 "template"(LLM을 쓸 수 없을 때의 대체 서술) */
   narrator: "llm" | "template";
+  /** 원정 중 실시간으로 공개됐던 기록 전체 */
+  timeline?: TimelineEntry[];
 }

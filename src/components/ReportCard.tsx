@@ -1,5 +1,6 @@
 import { equipmentById, STANCE_LABEL, zoneById, type CraftNote, type Encounter, type Report } from "@game";
 import { formatClock, itemName } from "./format";
+import { LiveLog } from "./LiveLog";
 
 const OUTCOME = {
   won: { label: "승리", cls: "badge-good" },
@@ -24,6 +25,12 @@ export function ReportCard({ report }: { report: Report }) {
         ))}
       </div>
       {r.encounters?.length > 0 && <CombatLog encounters={r.encounters} />}
+      {report.timeline && report.timeline.length > 0 && (
+        <details className="combat">
+          <summary>현장 기록 전체 ({report.timeline.length}줄)</summary>
+          <LiveLog timeline={report.timeline} startedAt={report.createdAt - r.durationHours * 3600000} now={report.createdAt} live={false} />
+        </details>
+      )}
       <footer className="report-foot">
         <div className="chips">
           {r.loot.length === 0 && <span className="chip muted">전리품 없음</span>}

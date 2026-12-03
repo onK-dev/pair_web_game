@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   buildFacility,
+  buildTimeline,
+  revealedTimeline,
   collectProduction,
   cook,
   createCharacter,
@@ -364,6 +366,33 @@ describe("서술", () => {
   });
 });
 
+describe("실시간 원정 기록", () => {
+  it("기록은 시간 순서이고 원정 시간 안에 있으며, 수색과 전투가 모두 담긴다", () => {
+    for (let i = 0; i < 50; i++) {
+      const c = createCharacter("c1", "하린", "medic", NOW);
+      const { s, r } = go(c, at(), { id: `tl${i}`, zoneId: "vineyard", durationHours: 4, stance: "fight" });
+      const tl = buildTimeline(r.result, s.character, "도윤");
+      const D = 4 * HOUR_MS;
+      expect(tl[0].kind).toBe("depart");
+      for (let j = 1; j < tl.length; j++) expect(tl[j].at).toBeGreaterThanOrEqual(tl[j - 1].at);
+      for (const e of tl) expect(e.at).toBeLessThanOrEqual(D);
+      for (const enc of r.result.encounters) expect(tl.some((e) => e.text.includes(enc.enemyName))).toBe(true);
+      const searches = r.result.steps.filter((st) => st.t === "search").length;
+      expect(tl.filter((e) => e.kind === "search").length).toBe(searches);
+      expect(buildTimeline(r.result, s.character, "도윤")).toEqual(tl);
+    }
+  });
+
+  it("지금 시각까지 지난 줄만 공개된다", () => {
+    const c = createCharacter("c1", "하린", "medic", NOW);
+    const { s, r } = go(c, at(), { id: "reveal", zoneId: "old_town", durationHours: 2 });
+    const tl = buildTimeline(r.result, s.character);
+    expect(revealedTimeline(tl, NOW, NOW)).toHaveLength(1); // 출발 줄만
+    expect(revealedTimeline(tl, NOW, NOW + HOUR_MS).length).toBeLessThan(tl.length);
+    expect(revealedTimeline(tl, NOW, NOW + 2 * HOUR_MS)).toHaveLength(tl.length);
+  });
+});
+
 describe("조사", () => {
   it("받침에 맞는 조사를 붙인다", async () => {
     const { josa } = await import("@game");
@@ -372,5 +401,7 @@ describe("조사", () => {
     expect(josa("성벽 안 구시가지", "으로/로")).toBe("성벽 안 구시가지로");
     expect(josa("하몽 샌드위치", "을/를")).toBe("하몽 샌드위치를");
     expect(josa("물", "으로/로")).toBe("물로");
+    expect(josa("창+1", "을/를")).toBe("창+1을");
+    expect(josa("창+2", "을/를")).toBe("창+2를");
   });
 });

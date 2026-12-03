@@ -18,6 +18,7 @@ import {
 } from "@game";
 import type { DemoGame } from "../demo/useDemoGame";
 import { formatRemaining, itemName } from "./format";
+import { LiveLog } from "./LiveLog";
 
 const RISK_LABEL = { 1: "낮음", 2: "보통", 3: "높음" } as const;
 
@@ -36,15 +37,21 @@ export function ExpeditionTab({ game, flash }: { game: DemoGame; flash: (msg: st
 
   if (activeExpedition) {
     return (
-      <section className="card">
-        <h2>원정 중</h2>
-        <p>
-          {zoneById(activeExpedition.zoneId).name}에서 {activeExpedition.mode === "hunt" ? "사냥" : "탐사"} 중이다.
-          {" "}작전: {STANCE_LABEL[activeExpedition.stance]}.
-        </p>
-        <p className="big">{formatRemaining(activeExpedition.endsAt - now)} 뒤 귀환</p>
-        <p className="muted">돌아오면 알림과 함께 귀환 보고서가 도착한다.</p>
-      </section>
+      <div className="stack">
+        <section className="card">
+          <h2>원정 중</h2>
+          <p>
+            {zoneById(activeExpedition.zoneId).name}에서 {activeExpedition.mode === "hunt" ? "사냥" : "탐사"} 중이다.
+            {" "}작전: {STANCE_LABEL[activeExpedition.stance]}.
+          </p>
+          <p className="big">{formatRemaining(activeExpedition.endsAt - now)} 뒤 귀환</p>
+        </section>
+        <section className="card">
+          <h3>현장 기록</h3>
+          <p className="muted small">시간이 흐르는 대로 소식이 하나씩 들어온다. 결과는 출발할 때 이미 정해졌다.</p>
+          <LiveLog timeline={game.timelineOf(activeExpedition.id)} startedAt={activeExpedition.startedAt} now={now} />
+        </section>
+      </div>
     );
   }
 

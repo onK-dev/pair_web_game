@@ -3,7 +3,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  addItems,
   buildFacility,
+  buildTimeline,
   collectProduction,
   cook,
   createCharacter,
@@ -28,6 +30,8 @@ import {
   type CraftNote,
   type CraftRequest,
   type Expedition,
+  type ExpeditionResult,
+  type TimelineEntry,
   type FacilityId,
   type LootLine,
   type RecipeDef,
@@ -43,8 +47,14 @@ export interface ShelterLogLine {
   text: string;
 }
 
+export interface PendingOutcome {
+  result: ExpeditionResult;
+  character: Character;
+  timeline: TimelineEntry[];
+}
+
 export interface DemoState {
-  version: 4;
+  version: 5;
   /** 데모용 시간 빨리 감기(ms) */
   clockOffset: number;
   activePlayer: PlayerId;
@@ -52,14 +62,16 @@ export interface DemoState {
   /** 두 사람이 함께 쓰는 은신처(공용 저장고와 시설) */
   shelter: Shelter;
   expeditions: Expedition[];
+  /** 출발할 때 미리 정해 둔 원정 결과. 시간에 맞춰 기록으로 공개되고, 귀환하면 반영된다 */
+  pending: Record<string, PendingOutcome>;
   reports: Report[];
   /** 제작·수리·강화 일지 */
   notes: CraftNote[];
   shelterLog: ShelterLogLine[];
 }
 
-const STORAGE_KEY = "remaining-road-demo-v4";
-const OLD_KEYS = ["remaining-road-demo-v1", "remaining-road-demo-v2", "remaining-road-demo-v3"];
+const STORAGE_KEY = "remaining-road-demo-v5";
+const OLD_KEYS = ["remaining-road-demo-v1", "remaining-road-demo-v2", "remaining-road-demo-v3", "remaining-road-demo-v4"];
 const LOG_LIMIT = 40;
 
 function newId(prefix: string): string {
@@ -73,7 +85,7 @@ function lootText(lines: LootLine[]): string {
 function initialState(): DemoState {
   const now = Date.now();
   return {
-    version: 4,
+    version: 5,
     clockOffset: 0,
     activePlayer: "p1",
     characters: {
@@ -86,6 +98,7 @@ function initialState(): DemoState {
       scrap: 3, parts: 1, cloth: 1,
     }),
     expeditions: [],
+    pending: {},
     reports: [],
     notes: [],
     shelterLog: [{ at: now, text: "버려진 와이너리의 지하 저장고에 짐을 풀었다. 들고 온 것을 한 선반에 모았다." }],
@@ -98,7 +111,7 @@ function load(): DemoState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DemoState;
-      if (parsed.version === 4) return parsed;
+      if (parsed.version === 5) return parsed;
     }
   } catch {
     // 저장값이 깨졌으면 새로 시작한다
@@ -150,15 +163,23 @@ function settle(state: DemoState, now: number): DemoState {
   if (due.length === 0) return next;
 
   const characters = { ...next.characters };
+  const pending = { ...next.pending };
   let shelter = next.shelter;
   const reports: Report[] = [];
   const logs: ShelterLogLine[] = [];
   for (const exp of [...due].sort((a, b) => a.endsAt - b.endsAt)) {
     const pid = exp.characterId as PlayerId;
     const partner: PlayerId = pid === "p1" ? "p2" : "p1";
-    const outcome = resolveExpedition(exp, characters[pid], shelter);
+    // 출발 때 정해 둔 결과를 그대로 반영한다 (중간에 본 기록과 어긋나지 않게)
+    const outcome = pending[exp.id] ?? { ...resolveExpedition(exp, characters[pid], shelter), timeline: [] };
+    delete pending[exp.id];
     characters[pid] = outcome.character;
-    shelter = outcome.shelter;
+    const found = outcome.result.blueprintFound;
+    shelter = {
+      ...shelter,
+      stash: addItems(shelter.stash, outcome.result.loot),
+      blueprints: found && !shelter.blueprints.includes(found) ? [...shelter.blueprints, found] : shelter.blueprints,
+    };
     reports.push({
       id: newId("rep"),
       expeditionId: exp.id,
@@ -167,6 +188,7 @@ function settle(state: DemoState, now: number): DemoState {
       result: outcome.result,
       narration: templateNarration(outcome.result, characters[pid], characters[partner].name),
       narrator: "template",
+      timeline: outcome.timeline,
     });
     const who = characters[pid].name;
     logs.push({
@@ -184,6 +206,7 @@ function settle(state: DemoState, now: number): DemoState {
     ...next,
     characters,
     shelter,
+    pending,
     expeditions: next.expeditions.filter((e) => !dueIds.has(e.id)),
     reports: [...reports.sort((a, b) => b.createdAt - a.createdAt), ...next.reports].slice(0, 60),
     shelterLog: pushLog(next, logs.sort((a, b) => b.at - a.at)),
@@ -226,18 +249,22 @@ export function useDemoGame() {
       if (state.expeditions.some((e) => e.characterId === me)) return { ok: false, reason: "이미 원정 중이다." };
       const out = startExpedition(state.characters[me], state.shelter, { ...params, id: newId("exp") }, now);
       if (!out.ok) return out;
+      // 결과는 지금 정해진다. 화면에는 시간이 흐르는 대로 한 줄씩 공개된다
+      const outcome = resolveExpedition(out.expedition, out.character, out.shelter);
+      const timeline = buildTimeline(outcome.result, out.character, state.characters[partner].name);
       setState((s) => ({
         ...s,
         characters: { ...s.characters, [me]: out.character },
         shelter: out.shelter,
         expeditions: [...s.expeditions, out.expedition],
+        pending: { ...s.pending, [out.expedition.id]: { result: outcome.result, character: outcome.character, timeline } },
         shelterLog: params.rations.length > 0
           ? pushLog(s, [{ at: now, text: `${josa(myName, "이/가")} 식량을 챙겨 나갔다: ${params.rations.map((id) => ITEMS[id]?.name ?? id).join(", ")}` }])
           : s.shelterLog,
       }));
       return { ok: true };
     },
-    [state, me, now, myName],
+    [state, me, partner, now, myName],
   );
 
   /** 레시피를 고르면 저장고에서 재료를 자동으로 골라 요리한다 */
@@ -260,6 +287,7 @@ export function useDemoGame() {
 
   const doEat = useCallback(
     (itemId: string): ActionResult => {
+      if (state.expeditions.some((e) => e.characterId === me)) return { ok: false, reason: "원정 중에는 저장고 음식을 먹을 수 없다." };
       const out = eat(state.characters[me], state.shelter.stash, itemId);
       if (!out.ok) return out;
       setState((s) => ({
@@ -377,6 +405,8 @@ export function useDemoGame() {
     partnerExpedition: state.expeditions.find((e) => e.characterId === partner) ?? null,
     reports: state.reports,
     notes: state.notes,
+    /** 원정의 실시간 기록 (아직 공개되지 않은 줄 포함. 화면에서 시각으로 거른다) */
+    timelineOf: (expeditionId: string) => state.pending[expeditionId]?.timeline ?? [],
     isAway,
     actions: {
       start, cookRecipe, eat: doEat, treat: doTreat, build, craft, equip, salvage, fastForward, switchPlayer, reset,
