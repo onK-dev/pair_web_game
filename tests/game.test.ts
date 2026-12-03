@@ -383,6 +383,18 @@ describe("실시간 원정 기록", () => {
     }
   });
 
+  it("줄 사이 간격은 평균 3분 이하, 최대 5분 이하다 (쓰러진 경우 제외)", () => {
+    for (let i = 0; i < 30; i++) {
+      const c = createCharacter("c1", "하린", "medic", NOW);
+      const { s, r } = go(c, at(), { id: `gap${i}`, zoneId: "pilgrim_street", durationHours: 2 });
+      if (r.result.injured) continue;
+      const tl = buildTimeline(r.result, s.character, "도윤");
+      const gaps = tl.slice(1).map((e, j) => e.at - tl[j].at);
+      expect(Math.max(...gaps)).toBeLessThanOrEqual(5 * 60 * 1000);
+      expect(gaps.reduce((a, b) => a + b, 0) / gaps.length).toBeLessThanOrEqual(3 * 60 * 1000);
+    }
+  });
+
   it("지금 시각까지 지난 줄만 공개된다", () => {
     const c = createCharacter("c1", "하린", "medic", NOW);
     const { s, r } = go(c, at(), { id: "reveal", zoneId: "old_town", durationHours: 2 });
