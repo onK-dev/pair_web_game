@@ -43,6 +43,56 @@ export interface Character {
   restXp: number;
   /** 마지막 원정이 끝난 시각(ms). 휴식 보너스 계산용 */
   lastActiveAt: number;
+  /** 착용 장비: 칸 → 장비 id */
+  equipment: Partial<Record<EquipSlot, string>>;
+}
+
+export type EquipSlot = "weapon" | "armor" | "bag" | "tool";
+
+export interface GearEffects {
+  /** 수색마다 물건을 하나 더 얻을 확률 */
+  lootBonus?: number;
+  /** 받는 피해 감소 비율 */
+  damageReduction?: number;
+  /** 숨겨진 물자 발견 확률 증가 */
+  cacheBonus?: number;
+  /** 사냥 원정에서 고기 추가 획득량 */
+  huntBonus?: number;
+}
+
+export interface EquipmentDef {
+  id: string;
+  name: string;
+  slot: EquipSlot;
+  /** 재료 id → 수량 */
+  cost: Record<string, number>;
+  effects: GearEffects;
+  description: string;
+}
+
+export type FacilityId = "stove" | "rain_collector" | "garden" | "bed" | "workbench" | "infirmary";
+
+export interface FacilityDef {
+  id: FacilityId;
+  name: string;
+  cost: Record<string, number>;
+  /** 지을 수 있는 직업. "any"는 둘 다 */
+  builder: Job | "any";
+  description: string;
+  /** 시간이 지나면 저장고에 쌓이는 생산물 */
+  produces?: { itemId: string; everyHours: number; cap: number };
+}
+
+export interface FacilityState {
+  builtAt: number;
+  /** 생산물을 마지막으로 거둔 시각 */
+  lastCollectedAt: number;
+}
+
+/** 두 사람이 함께 쓰는 은신처: 공용 저장고와 시설 */
+export interface Shelter {
+  stash: Inventory;
+  facilities: Partial<Record<FacilityId, FacilityState>>;
 }
 
 /** 아이템 id → 수량 */
@@ -98,6 +148,8 @@ export interface RecipeDef {
   /** 범주 대신 특정 아이템이 꼭 들어가야 할 때 */
   requiresItems?: string[];
   medicOnly: boolean;
+  /** 이 시설이 있어야 만들 수 있다 */
+  needsFacility?: FacilityId;
   heal: number;
   buff?: { type: Exclude<BuffType, "heal">; value: number };
   description: string;

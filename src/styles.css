@@ -126,3 +126,20 @@ p { margin: 6px 0; line-height: 1.6; }
   flex: 1; max-width: 130px; background: none; border: 0; padding: 10px 0; font-size: 15px; color: var(--muted); cursor: pointer;
 }
 .tabbar button.on { color: var(--accent); font-weight: 700; }
+
+/* 부엌: 레시피 자동 채우기 */
+.recipes li.recipe { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.recipes li.recipe:not(.ready) { opacity: 0.72; }
+.recipes .badge { margin-left: 6px; }
+.good { color: var(--good); }
+.short { color: var(--danger); }
+
+/* 은신처: 시설과 작업대 */
+.facilities { list-style: none; margin: 8px 0 0; padding: 0; }
+.facilities li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.facilities li:first-child { border-top: 0; }
+.facility .badge { margin-left: 4px; }
+.cost { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; margin-top: 4px; }
+.chip-material { border-style: dashed; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-small.btn-primary { width: auto; flex-shrink: 0; white-space: nowrap; }

@@ -4,6 +4,10 @@
 create table public.parties (
   id uuid primary key default gen_random_uuid(),
   name text not null default '남은 길',
+  -- 두 사람이 함께 쓰는 은신처: 공용 저장고(stash)와 시설(facilities). 게임 규칙 코드의 Shelter 타입과 같은 모양
+  shelter jsonb not null default '{"stash": {}, "facilities": {}}'::jsonb,
+  -- 동시에 두 곳에서 은신처를 고칠 때 덮어쓰기를 막는 버전 번호 (낙관적 잠금)
+  shelter_version integer not null default 0,
   created_at timestamptz not null default now()
 );
 
@@ -15,13 +19,13 @@ create table public.party_members (
   unique (party_id, slot)
 );
 
--- 캐릭터 상태와 가방은 1단계에서는 jsonb로 통째로 저장한다 (게임 규칙 코드의 Character, Inventory 타입과 같은 모양)
+-- 캐릭터 상태는 1단계에서는 jsonb로 통째로 저장한다 (게임 규칙 코드의 Character 타입과 같은 모양).
+-- 개인 가방은 없다: 물건은 모두 parties.shelter의 공용 저장고에 있다
 create table public.characters (
   id uuid primary key default gen_random_uuid(),
   party_id uuid not null references public.parties(id) on delete cascade,
   user_id uuid not null unique references auth.users(id) on delete cascade,
   state jsonb not null,
-  inventory jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now()
 );
 
@@ -93,8 +97,43 @@ create policy "shelter log read" on public.shelter_log for select using (public.
 create policy "own push subs" on public.push_subscriptions for all
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 
--- 실시간 갱신(원정 귀환, 저장고 기록)을 받을 테이블
-alter publication supabase_realtime add table public.reports, public.expeditions, public.shelter_log, public.characters;
+-- 원정 정산을 한 번에 기록한다: 저장고, 캐릭터, 보고서, 기록, 원정 상태가 모두 들어가거나 하나도 안 들어간다.
+-- 저장고 버전이 읽었을 때와 다르면(그사이 동료가 요리하거나 시설을 지었으면) 'shelter_conflict'를 내고,
+-- 서버 함수가 저장고를 다시 읽어 계산한 뒤 재시도한다. service role만 호출한다.
+create or replace function public.settle_expedition(
+  p_expedition_id uuid,
+  p_party_id uuid,
+  p_character_id uuid,
+  p_character_state jsonb,
+  p_shelter jsonb,
+  p_shelter_version integer,
+  p_result jsonb,
+  p_narration text,
+  p_narrator text,
+  p_log text
+) returns void language plpgsql security definer set search_path = public as $$
+begin
+  update public.parties
+     set shelter = p_shelter, shelter_version = shelter_version + 1
+   where id = p_party_id and shelter_version = p_shelter_version;
+  if not found then
+    raise exception 'shelter_conflict';
+  end if;
+
+  update public.characters set state = p_character_state, updated_at = now() where id = p_character_id;
+
+  insert into public.reports (party_id, expedition_id, character_id, result, narration, narrator)
+  values (p_party_id, p_expedition_id, p_character_id, p_result, p_narration, p_narrator);
+
+  insert into public.shelter_log (party_id, text) values (p_party_id, p_log);
+
+  update public.expeditions set status = 'resolved' where id = p_expedition_id;
+end;
+$$;
+revoke all on function public.settle_expedition from public, anon, authenticated;
+
+-- 실시간 갱신(원정 귀환, 저장고 기록, 공용 저장고)을 받을 테이블
+alter publication supabase_realtime add table public.reports, public.expeditions, public.shelter_log, public.characters, public.parties;
 
 -- 원정 정산 함수 예약 실행 (5분마다). 프로젝트 URL과 키를 넣은 뒤 SQL 편집기에서 따로 실행한다.
 -- select cron.schedule('resolve-expeditions', '*/5 * * * *', $$

@@ -1,10 +1,12 @@
 // 원정 출발과 결과 계산. 결과는 전부 여기서(코드가) 정하고, LLM은 서술만 한다.
+// 식량은 공용 저장고에서 꺼내 가고, 전리품은 공용 저장고로 들어간다.
 
-import { ITEMS, JOB_SPECIALTY, RECIPES, zoneById } from "./content.ts";
+import { equipmentById, ITEMS, JOB_SPECIALTY, RECIPES, zoneById } from "./content.ts";
 import { accrueRest, applyXp, HOUR_MS, isInjured } from "./progression.ts";
 import { chance, createRng, randInt, weightedPick } from "./rng.ts";
 import { addItems, hasItems, removeItems } from "./inventory.ts";
 import { josa } from "./josa.ts";
+import { DEFAULT_BONUSES, type ShelterBonuses } from "./shelter.ts";
 import type {
   Character,
   DurationHours,
@@ -20,12 +22,12 @@ import type {
 export const RATIONS_NEEDED: Record<DurationHours, number> = { 1: 0, 2: 1, 4: 1, 8: 2 };
 /** 원정 시간별 수색 횟수 */
 export const SEARCH_ROLLS: Record<DurationHours, number> = { 1: 2, 2: 3, 4: 5, 8: 8 };
-/** 쓰러졌을 때 부상이 지속되는 시간 */
-export const INJURY_HOURS = 4;
 /** 가공하지 않은 식량을 원정 중 먹었을 때의 회복량 */
 const RAW_RATION_HEAL = 5;
+/** 피해 감소 효과의 합계 상한 */
+const MAX_DAMAGE_REDUCTION = 0.6;
 
-const FLAVOR_BEATS: Record<string, string[]> = {
+export const FLAVOR_BEATS: Record<string, string[]> = {
   old_town: ["bells_silent", "graffiti_shell", "infected_in_alley", "quiet_streets"],
   pilgrim_street: ["abandoned_backpacks", "shell_signs", "guestbook_found", "rain_on_roofs"],
   vineyard: ["fog_over_vines", "animal_tracks", "infected_in_rows", "rotting_harvest"],
@@ -42,21 +44,22 @@ export interface StartParams {
 }
 
 export type StartOutcome =
-  | { ok: true; expedition: Expedition; character: Character; inventory: Inventory }
+  | { ok: true; expedition: Expedition; character: Character; stash: Inventory }
   | { ok: false; reason: string };
 
 export function startExpedition(
   character: Character,
-  inventory: Inventory,
+  stash: Inventory,
   params: StartParams,
   now: number,
+  bonuses: ShelterBonuses = DEFAULT_BONUSES,
 ): StartOutcome {
   if (isInjured(character, now)) return { ok: false, reason: "부상에서 회복하는 중이라 원정을 떠날 수 없다." };
   zoneById(params.zoneId); // 존재 확인
   for (const id of params.rations) {
     if (!ITEMS[id]?.ration) return { ok: false, reason: `${josa(ITEMS[id]?.name ?? id, "은/는")} 식량으로 챙길 수 없다.` };
   }
-  if (!hasItems(inventory, params.rations)) return { ok: false, reason: "가방에 식량이 부족하다." };
+  if (!hasItems(stash, params.rations)) return { ok: false, reason: "저장고에 식량이 부족하다." };
 
   const expedition: Expedition = {
     id: params.id,
@@ -72,15 +75,18 @@ export function startExpedition(
   return {
     ok: true,
     expedition,
-    character: accrueRest(character, now),
-    inventory: removeItems(inventory, params.rations),
+    character: accrueRest(character, now, bonuses.restXpPerHour, bonuses.restXpCap),
+    stash: removeItems(stash, params.rations),
   };
 }
 
-function rationEffects(rations: string[]) {
+/** 식량과 장비 효과를 합친다 */
+export function combinedEffects(rations: string[], character: Character) {
   let heal = 0;
   let lootBonus = 0;
   let damageReduction = 0;
+  let cacheBonus = 0;
+  let huntBonus = 0;
   for (const id of rations) {
     const recipe = RECIPES.find((r) => r.dishId === id);
     if (!recipe) {
@@ -89,9 +95,17 @@ function rationEffects(rations: string[]) {
     }
     heal += recipe.heal;
     if (recipe.buff?.type === "lootBonus") lootBonus += recipe.buff.value;
-    if (recipe.buff?.type === "damageReduction") damageReduction = Math.max(damageReduction, recipe.buff.value);
+    if (recipe.buff?.type === "damageReduction") damageReduction += recipe.buff.value;
   }
-  return { heal, lootBonus, damageReduction };
+  for (const eqId of Object.values(character.equipment)) {
+    if (!eqId) continue;
+    const e = equipmentById(eqId).effects;
+    lootBonus += e.lootBonus ?? 0;
+    damageReduction += e.damageReduction ?? 0;
+    cacheBonus += e.cacheBonus ?? 0;
+    huntBonus += e.huntBonus ?? 0;
+  }
+  return { heal, lootBonus, damageReduction: Math.min(MAX_DAMAGE_REDUCTION, damageReduction), cacheBonus, huntBonus };
 }
 
 function mergeLoot(lines: LootLine[]): LootLine[] {
@@ -103,19 +117,20 @@ function mergeLoot(lines: LootLine[]): LootLine[] {
 export interface ResolveOutcome {
   result: ExpeditionResult;
   character: Character;
-  inventory: Inventory;
+  stash: Inventory;
 }
 
-/** 원정 결과를 계산해 캐릭터와 가방에 반영한다. 같은 원정 id면 결과가 항상 같다 */
+/** 원정 결과를 계산해 캐릭터와 공용 저장고에 반영한다. 같은 원정 id면 결과가 항상 같다 */
 export function resolveExpedition(
   expedition: Expedition,
   character: Character,
-  inventory: Inventory,
+  stash: Inventory,
+  bonuses: ShelterBonuses = DEFAULT_BONUSES,
 ): ResolveOutcome {
   const rng = createRng(expedition.id);
   const zone = zoneById(expedition.zoneId);
   const specialty = JOB_SPECIALTY[character.job];
-  const effects = rationEffects(expedition.rations);
+  const effects = combinedEffects(expedition.rations, character);
   const hungry = expedition.rations.length < RATIONS_NEEDED[expedition.durationHours];
   const beats: string[] = [];
 
@@ -134,7 +149,7 @@ export function resolveExpedition(
     const entry = weightedPick(rng, table);
     let qty = randInt(rng, entry.min, entry.max);
     if (entry.tag === specialty) qty *= 2;
-    if (entry.tag === "hunt" && expedition.mode === "hunt") qty += 1;
+    if (entry.tag === "hunt" && expedition.mode === "hunt") qty += 1 + effects.huntBonus;
     if (chance(rng, effects.lootBonus)) qty += 1;
     loot.push({ itemId: entry.itemId, qty });
 
@@ -148,8 +163,8 @@ export function resolveExpedition(
     }
   }
 
-  // 감각이 좋으면 숨겨진 물자를 찾는다
-  if (chance(rng, 0.1 + character.stats.senses * 0.01)) {
+  // 감각이 좋거나 손전등이 있으면 숨겨진 물자를 찾는다
+  if (chance(rng, 0.1 + character.stats.senses * 0.01 + effects.cacheBonus)) {
     const entry = weightedPick(rng, table);
     loot.push({ itemId: entry.itemId, qty: randInt(rng, entry.min, entry.max) * 2 });
     beats.push("found_cache");
@@ -167,7 +182,7 @@ export function resolveExpedition(
   if (hpAfter <= 0) {
     injured = true;
     hpAfter = 1;
-    injuredUntil = expedition.endsAt + INJURY_HOURS * HOUR_MS;
+    injuredUntil = expedition.endsAt + bonuses.injuryHours * HOUR_MS;
     finalLoot = finalLoot.map((l) => ({ ...l, qty: Math.floor(l.qty / 2) })).filter((l) => l.qty > 0);
     beats.push("retreated_injured");
   }
@@ -200,6 +215,6 @@ export function resolveExpedition(
   return {
     result,
     character: progressed.character,
-    inventory: addItems(inventory, finalLoot),
+    stash: addItems(stash, finalLoot),
   };
 }

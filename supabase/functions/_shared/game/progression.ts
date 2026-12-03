@@ -34,13 +34,19 @@ export function createCharacter(id: string, name: string, job: Job, now: number)
     injuredUntil: null,
     restXp: 0,
     lastActiveAt: now,
+    equipment: {},
   };
 }
 
 /** 마지막 활동 이후 쉰 시간만큼 휴식 경험치를 쌓는다 (원정 출발 시 호출) */
-export function accrueRest(character: Character, now: number): Character {
+export function accrueRest(
+  character: Character,
+  now: number,
+  perHour: number = REST_XP_PER_HOUR,
+  cap: number = REST_XP_CAP,
+): Character {
   const idleHours = Math.max(0, Math.floor((now - character.lastActiveAt) / HOUR_MS));
-  const restXp = Math.min(REST_XP_CAP, character.restXp + idleHours * REST_XP_PER_HOUR);
+  const restXp = Math.min(cap, character.restXp + idleHours * perHour);
   return { ...character, restXp };
 }
 

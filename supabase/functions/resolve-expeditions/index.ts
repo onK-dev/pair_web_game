@@ -11,7 +11,11 @@ import Anthropic from "npm:@anthropic-ai/sdk@^1.16.0";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   buildNarrationRequest,
+  collectProduction,
+  ITEMS,
+  josa,
   resolveExpedition,
+  shelterBonuses,
   templateNarration,
   WORLD_BIBLE,
   type Character,
@@ -19,10 +23,12 @@ import {
   type Expedition,
   type ExpeditionResult,
   type ExpeditionMode,
-  type Inventory,
+  type Shelter,
 } from "../_shared/game/index.ts";
 
 const BATCH = 20;
+/** 동료와 동시에 저장고를 고쳤을 때 다시 시도하는 횟수 */
+const SHELTER_RETRIES = 4;
 const MODEL = Deno.env.get("NARRATION_MODEL") ?? "claude-opus-5-5";
 // 서버 측 거절 대체(fallbacks)를 지원하는 모델에서만 켠다
 const FALLBACK_CAPABLE = new Set(["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"]);
@@ -56,14 +62,14 @@ function toExpedition(row: ExpeditionRow): Expedition {
   };
 }
 
-async function narrate(result: ExpeditionResult, character: Character): Promise<{ text: string; narrator: "llm" | "template" }> {
+async function narrate(result: ExpeditionResult, character: Character, partnerName?: string): Promise<{ text: string; narrator: "llm" | "template" }> {
   try {
     const params = {
       model: MODEL,
       max_tokens: 4000,
       output_config: { effort: "low" as const },
       system: [{ type: "text" as const, text: WORLD_BIBLE, cache_control: { type: "ephemeral" as const } }],
-      messages: [{ role: "user" as const, content: buildNarrationRequest(result, character) }],
+      messages: [{ role: "user" as const, content: buildNarrationRequest(result, character, partnerName) }],
       ...(FALLBACK_CAPABLE.has(MODEL)
         ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
         : {}),
@@ -80,7 +86,7 @@ async function narrate(result: ExpeditionResult, character: Character): Promise<
     if (error instanceof Anthropic.RateLimitError) console.error("Claude 사용량 제한, 템플릿으로 대체");
     else if (error instanceof Anthropic.APIError) console.error(`Claude API 오류 ${error.status}: ${error.message}`);
     else console.error("서술 실패, 템플릿으로 대체:", error);
-    return { text: templateNarration(result, character), narrator: "template" };
+    return { text: templateNarration(result, character, partnerName), narrator: "template" };
   }
 }
 
@@ -94,33 +100,54 @@ async function settleOne(row: ExpeditionRow): Promise<"done" | "skipped"> {
     .select("id");
   if (!claimed || claimed.length === 0) return "skipped";
 
-  const { data: charRow, error } = await supabase
+  const { data: charRows, error } = await supabase
     .from("characters")
-    .select("id, state, inventory")
-    .eq("id", row.character_id)
-    .single();
-  if (error || !charRow) throw new Error(`캐릭터를 찾을 수 없음: ${row.character_id}`);
-
+    .select("id, state")
+    .eq("party_id", row.party_id);
+  if (error || !charRows) throw new Error(`파티 캐릭터를 읽을 수 없음: ${row.party_id}`);
+  const charRow = charRows.find((c) => c.id === row.character_id);
+  if (!charRow) throw new Error(`캐릭터를 찾을 수 없음: ${row.character_id}`);
+  const partnerRow = charRows.find((c) => c.id !== row.character_id);
   const character = { ...(charRow.state as Character), id: charRow.id };
-  const outcome = resolveExpedition(toExpedition(row), character, charRow.inventory as Inventory);
-  const narration = await narrate(outcome.result, outcome.character);
+  const partnerName = partnerRow ? (partnerRow.state as Character).name : undefined;
+  const expedition = toExpedition(row);
 
-  // 보고서가 먼저 들어가야 중복 정산이 막힌다 (expedition_id unique)
-  const { error: reportError } = await supabase.from("reports").insert({
-    party_id: row.party_id,
-    expedition_id: row.id,
-    character_id: row.character_id,
-    result: outcome.result,
-    narration: narration.text,
-    narrator: narration.narrator,
-  });
-  if (reportError) throw reportError;
+  // 결과는 원정 id로 정해지므로 저장고를 다시 읽어도 같다. 서술은 한 번만 쓴다
+  let narration: { text: string; narrator: "llm" | "template" } | null = null;
 
-  await supabase
-    .from("characters")
-    .update({ state: outcome.character, inventory: outcome.inventory, updated_at: new Date().toISOString() })
-    .eq("id", row.character_id);
-  await supabase.from("expeditions").update({ status: "resolved" }).eq("id", row.id);
+  for (let attempt = 0; attempt < SHELTER_RETRIES; attempt++) {
+    const { data: party, error: partyError } = await supabase
+      .from("parties")
+      .select("shelter, shelter_version")
+      .eq("id", row.party_id)
+      .single();
+    if (partyError || !party) throw new Error(`파티를 찾을 수 없음: ${row.party_id}`);
+
+    // 시설 생산물을 먼저 거두고, 그 시설 효과(침대, 의무실)로 원정을 정산한다
+    const harvested = collectProduction(party.shelter as Shelter, Date.now()).shelter;
+    const outcome = resolveExpedition(expedition, character, harvested.stash, shelterBonuses(harvested));
+    narration ??= await narrate(outcome.result, outcome.character, partnerName);
+
+    const lootText = outcome.result.loot.map((l) => `${ITEMS[l.itemId]?.name ?? l.itemId} ${l.qty}`).join(", ");
+    const log = lootText
+      ? `${josa(character.name, "이/가")} 돌아와 선반에 짐을 풀었다: ${lootText}`
+      : `${josa(character.name, "이/가")} 빈손으로 돌아왔다.`;
+
+    const { error: settleError } = await supabase.rpc("settle_expedition", {
+      p_expedition_id: row.id,
+      p_party_id: row.party_id,
+      p_character_id: row.character_id,
+      p_character_state: outcome.character,
+      p_shelter: { ...harvested, stash: outcome.stash },
+      p_shelter_version: party.shelter_version,
+      p_result: outcome.result,
+      p_narration: narration.text,
+      p_narrator: narration.narrator,
+      p_log: log,
+    });
+    if (!settleError) break;
+    if (!settleError.message.includes("shelter_conflict") || attempt === SHELTER_RETRIES - 1) throw settleError;
+  }
 
   // TODO(다음 단계): 이 캐릭터 주인의 push_subscriptions로 "원정대가 돌아왔습니다" 웹 푸시 보내기
   return "done";

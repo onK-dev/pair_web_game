@@ -17,7 +17,7 @@ import { formatRemaining, itemName } from "./format";
 const RISK_LABEL = { 1: "낮음", 2: "보통", 3: "높음" } as const;
 
 export function ExpeditionTab({ game, flash }: { game: DemoGame; flash: (msg: string) => void }) {
-  const { character, inventory, activeExpedition, now } = game;
+  const { character, stash: inventory, activeExpedition, now } = game;
   const [zoneId, setZoneId] = useState(ZONES[0].id);
   const [mode, setMode] = useState<ExpeditionMode>("explore");
   const [hours, setHours] = useState<DurationHours>(2);
@@ -106,7 +106,7 @@ export function ExpeditionTab({ game, flash }: { game: DemoGame; flash: (msg: st
 
       <section className="card">
         <h3>챙길 식량 {needed > 0 ? `(권장 ${needed}개)` : "(필요 없음)"}</h3>
-        {rationStock.length === 0 && <p className="muted">가방에 식량이 없다.</p>}
+        {rationStock.length === 0 && <p className="muted">저장고에 챙길 식량이 없다.</p>}
         <div className="chips">
           {rationStock.map(([id, qty]) => (
             <button key={id} className={`chip chip-btn ${countSelected(id) > 0 ? "on" : ""}`} onClick={() => toggleRation(id)}>

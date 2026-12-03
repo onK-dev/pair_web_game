@@ -4,15 +4,15 @@ import { useDemoGame } from "./demo/useDemoGame";
 import { StatusBar } from "./components/StatusBar";
 import { ShelterTab } from "./components/ShelterTab";
 import { ExpeditionTab } from "./components/ExpeditionTab";
-import { BagTab } from "./components/BagTab";
+import { KitchenTab } from "./components/KitchenTab";
 import { ReportCard } from "./components/ReportCard";
 
-type Tab = "shelter" | "expedition" | "bag" | "journal";
+type Tab = "shelter" | "expedition" | "kitchen" | "journal";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "shelter", label: "은신처" },
   { id: "expedition", label: "원정" },
-  { id: "bag", label: "가방" },
+  { id: "kitchen", label: "부엌" },
   { id: "journal", label: "일지" },
 ];
 
@@ -55,7 +55,7 @@ export default function App() {
       <main>
         {tab === "shelter" && <ShelterTab game={game} flash={flash} />}
         {tab === "expedition" && <ExpeditionTab game={game} flash={flash} />}
-        {tab === "bag" && <BagTab game={game} flash={flash} />}
+        {tab === "kitchen" && <KitchenTab game={game} flash={flash} />}
         {tab === "journal" && (
           <div className="stack">
             {myReports.length === 0 && <p className="muted center">아직 기록된 원정이 없다.</p>}

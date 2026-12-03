@@ -3,19 +3,31 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  buildFacility,
+  collectProduction,
   cook,
+  craftEquipment,
   createCharacter,
   eat,
+  emptyShelter,
+  equipmentById,
+  facilityById,
   HOUR_MS,
+  ITEMS,
   josa,
+  planRecipe,
   resolveExpedition,
+  shelterBonuses,
   startExpedition,
   templateNarration,
   treat,
   type Character,
   type Expedition,
-  type Inventory,
+  type FacilityId,
+  type LootLine,
+  type RecipeDef,
   type Report,
+  type Shelter,
   type StartParams,
 } from "@game";
 
@@ -27,49 +39,58 @@ export interface ShelterLogLine {
 }
 
 export interface DemoState {
-  version: 1;
+  version: 2;
   /** 데모용 시간 빨리 감기(ms) */
   clockOffset: number;
   activePlayer: PlayerId;
   characters: Record<PlayerId, Character>;
-  inventories: Record<PlayerId, Inventory>;
+  /** 두 사람이 함께 쓰는 은신처(공용 저장고와 시설) */
+  shelter: Shelter;
   expeditions: Expedition[];
   reports: Report[];
   shelterLog: ShelterLogLine[];
 }
 
-const STORAGE_KEY = "remaining-road-demo-v1";
+const STORAGE_KEY = "remaining-road-demo-v3";
+const OLD_KEYS = ["remaining-road-demo-v1", "remaining-road-demo-v2"];
+const LOG_LIMIT = 40;
 
 function newId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function lootText(lines: LootLine[]): string {
+  return lines.map((l) => `${ITEMS[l.itemId]?.name ?? l.itemId} ${l.qty}`).join(", ");
+}
+
 function initialState(): DemoState {
   const now = Date.now();
   return {
-    version: 1,
+    version: 2,
     clockOffset: 0,
     activePlayer: "p1",
     characters: {
-      p1: createCharacter("p1", "나", "medic", now),
-      p2: createCharacter("p2", "친구", "mechanic", now),
+      p1: createCharacter("p1", "하린", "medic", now),
+      p2: createCharacter("p2", "도윤", "mechanic", now),
     },
-    inventories: {
-      p1: { baguette: 2, canned_beans: 1, herb: 1, water: 2, wild_greens: 1 },
-      p2: { baguette: 1, chorizo: 2, scrap: 2 },
-    },
+    // 첫날 짐: 두 사람이 들고 온 것을 한데 모았다. 화덕 하나는 바로 지을 수 있게 재료를 넣어 둔다
+    shelter: emptyShelter({
+      baguette: 3, canned_beans: 1, herb: 1, water: 2, wild_greens: 1, chorizo: 2,
+      scrap: 3, parts: 1, cloth: 1,
+    }),
     expeditions: [],
     reports: [],
-    shelterLog: [{ at: now, text: "버려진 와이너리의 지하 저장고에 짐을 풀었다." }],
+    shelterLog: [{ at: now, text: "버려진 와이너리의 지하 저장고에 짐을 풀었다. 들고 온 것을 한 선반에 모았다." }],
   };
 }
 
 function load(): DemoState {
+  for (const k of OLD_KEYS) localStorage.removeItem(k);
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DemoState;
-      if (parsed.version === 1) return parsed;
+      if (parsed.version === 2) return parsed;
     }
   } catch {
     // 저장값이 깨졌으면 새로 시작한다
@@ -77,34 +98,66 @@ function load(): DemoState {
   return initialState();
 }
 
-/** 끝난 원정을 모두 결과 처리한다 */
+function pushLog(state: DemoState, lines: ShelterLogLine[]): ShelterLogLine[] {
+  return [...lines, ...state.shelterLog].slice(0, LOG_LIMIT);
+}
+
+/** 시간이 흐른 만큼 시설 생산물을 거두고, 끝난 원정을 정산한다 */
 function settle(state: DemoState, now: number): DemoState {
-  const due = state.expeditions.filter((e) => e.status === "active" && e.endsAt <= now);
-  if (due.length === 0) return state;
-  let next = { ...state, characters: { ...state.characters }, inventories: { ...state.inventories } };
+  let next = state;
+
+  const harvest = collectProduction(next.shelter, now);
+  const facilitiesMoved = harvest.shelter.facilities !== next.shelter.facilities &&
+    JSON.stringify(harvest.shelter.facilities) !== JSON.stringify(next.shelter.facilities);
+  if (harvest.produced.length > 0 || facilitiesMoved) {
+    next = {
+      ...next,
+      shelter: harvest.shelter,
+      shelterLog: harvest.produced.length > 0
+        ? pushLog(next, [{ at: now, text: `시설에서 거둔 것: ${lootText(harvest.produced)}` }])
+        : next.shelterLog,
+    };
+  }
+
+  const due = next.expeditions.filter((e) => e.status === "active" && e.endsAt <= now);
+  if (due.length === 0) return next;
+
+  const characters = { ...next.characters };
+  let shelter = next.shelter;
   const reports: Report[] = [];
-  for (const exp of due) {
+  const logs: ShelterLogLine[] = [];
+  for (const exp of [...due].sort((a, b) => a.endsAt - b.endsAt)) {
     const pid = exp.characterId as PlayerId;
-    const outcome = resolveExpedition(exp, next.characters[pid], next.inventories[pid]);
-    next.characters[pid] = outcome.character;
-    next.inventories[pid] = outcome.inventory;
+    const partner: PlayerId = pid === "p1" ? "p2" : "p1";
+    const outcome = resolveExpedition(exp, characters[pid], shelter.stash, shelterBonuses(shelter));
+    characters[pid] = outcome.character;
+    shelter = { ...shelter, stash: outcome.stash };
     reports.push({
       id: newId("rep"),
       expeditionId: exp.id,
       characterId: pid,
       createdAt: exp.endsAt,
       result: outcome.result,
-      narration: templateNarration(outcome.result, next.characters[pid]),
+      narration: templateNarration(outcome.result, characters[pid], characters[partner].name),
       narrator: "template",
+    });
+    const who = characters[pid].name;
+    logs.push({
+      at: exp.endsAt,
+      text: outcome.result.loot.length > 0
+        ? `${josa(who, "이/가")} 돌아와 선반에 짐을 풀었다: ${lootText(outcome.result.loot)}`
+        : `${josa(who, "이/가")} 빈손으로 돌아왔다.`,
     });
   }
   const dueIds = new Set(due.map((e) => e.id));
-  next = {
+  return {
     ...next,
+    characters,
+    shelter,
     expeditions: next.expeditions.filter((e) => !dueIds.has(e.id)),
     reports: [...reports.sort((a, b) => b.createdAt - a.createdAt), ...next.reports].slice(0, 60),
+    shelterLog: pushLog(next, logs.sort((a, b) => b.at - a.at)),
   };
-  return next;
 }
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; reason: string };
@@ -120,7 +173,7 @@ export function useDemoGame() {
     return () => clearInterval(t);
   }, []);
 
-  // 시간이 흐르면 끝난 원정을 정산한다
+  // 시간이 흐르면 생산물과 끝난 원정을 정산한다
   useEffect(() => {
     setState((s) => settle(s, Date.now() + s.clockOffset));
   }, [tick]);
@@ -131,6 +184,7 @@ export function useDemoGame() {
 
   const me = state.activePlayer;
   const partner: PlayerId = me === "p1" ? "p2" : "p1";
+  const myName = state.characters[me].name;
 
   const activeExpedition = useMemo(
     () => state.expeditions.find((e) => e.characterId === me && e.status === "active") ?? null,
@@ -140,42 +194,50 @@ export function useDemoGame() {
   const start = useCallback(
     (params: Omit<StartParams, "id">): ActionResult => {
       if (state.expeditions.some((e) => e.characterId === me)) return { ok: false, reason: "이미 원정 중이다." };
-      const out = startExpedition(state.characters[me], state.inventories[me], { ...params, id: newId("exp") }, now);
+      const out = startExpedition(
+        state.characters[me], state.shelter.stash, { ...params, id: newId("exp") }, now, shelterBonuses(state.shelter),
+      );
       if (!out.ok) return out;
       setState((s) => ({
         ...s,
         characters: { ...s.characters, [me]: out.character },
-        inventories: { ...s.inventories, [me]: out.inventory },
+        shelter: { ...s.shelter, stash: out.stash },
         expeditions: [...s.expeditions, out.expedition],
+        shelterLog: params.rations.length > 0
+          ? pushLog(s, [{ at: now, text: `${josa(myName, "이/가")} 식량을 챙겨 나갔다: ${params.rations.map((id) => ITEMS[id]?.name ?? id).join(", ")}` }])
+          : s.shelterLog,
       }));
       return { ok: true };
     },
-    [state, me, now],
+    [state, me, now, myName],
   );
 
-  const doCook = useCallback(
-    (ingredients: string[]): ActionResult => {
-      const out = cook(state.characters[me].job, state.inventories[me], ingredients);
+  /** 레시피를 고르면 저장고에서 재료를 자동으로 골라 요리한다 */
+  const cookRecipe = useCallback(
+    (recipe: RecipeDef): ActionResult => {
+      const plan = planRecipe(recipe, state.characters[me].job, state.shelter);
+      if (!plan.ok) return { ok: false, reason: plan.reason };
+      const out = cook(state.characters[me].job, state.shelter, plan.ingredients);
       if (!out.ok) return out;
-      const who = state.characters[me].name;
+      const used = plan.ingredients.map((id) => ITEMS[id]?.name ?? id).join(", ");
       setState((s) => ({
         ...s,
-        inventories: { ...s.inventories, [me]: out.inventory },
-        shelterLog: [{ at: now, text: `${josa(who, "이/가")} ${out.recipe.name} ${out.servings}인분을 만들었다.` }, ...s.shelterLog].slice(0, 40),
+        shelter: { ...s.shelter, stash: out.stash },
+        shelterLog: pushLog(s, [{ at: now, text: `${josa(myName, "이/가")} ${josa(used, "으로/로")} ${out.recipe.name} ${out.servings}인분을 만들었다.` }]),
       }));
       return { ok: true, message: `${out.recipe.name} ${out.servings}인분 완성` };
     },
-    [state, me, now],
+    [state, me, now, myName],
   );
 
   const doEat = useCallback(
     (itemId: string): ActionResult => {
-      const out = eat(state.characters[me], state.inventories[me], itemId);
+      const out = eat(state.characters[me], state.shelter.stash, itemId);
       if (!out.ok) return out;
       setState((s) => ({
         ...s,
         characters: { ...s.characters, [me]: out.character },
-        inventories: { ...s.inventories, [me]: out.inventory },
+        shelter: { ...s.shelter, stash: out.stash },
       }));
       return { ok: true, message: `체력 ${out.healed} 회복` };
     },
@@ -184,19 +246,51 @@ export function useDemoGame() {
 
   const doTreat = useCallback(
     (target: PlayerId): ActionResult => {
-      const out = treat(state.characters[me], state.inventories[me], state.characters[target]);
+      const out = treat(state.characters[me], state.shelter.stash, state.characters[target]);
       if (!out.ok) return out;
-      const medicName = state.characters[me].name;
-      const patientName = state.characters[target].name;
+      const patientName = target === me ? "자기" : state.characters[target].name;
       setState((s) => ({
         ...s,
         characters: { ...s.characters, [target]: out.patient },
-        inventories: { ...s.inventories, [me]: out.medicInventory },
-        shelterLog: [{ at: now, text: `${josa(medicName, "이/가")} ${patientName}의 상처를 치료했다.` }, ...s.shelterLog].slice(0, 40),
+        shelter: { ...s.shelter, stash: out.stash },
+        shelterLog: pushLog(s, [{ at: now, text: `${josa(myName, "이/가")} ${patientName}의 상처를 치료했다.` }]),
       }));
-      return { ok: true, message: `${patientName} 치료 완료` };
+      return { ok: true, message: `${state.characters[target].name} 치료 완료` };
     },
-    [state, me, now],
+    [state, me, now, myName],
+  );
+
+  const build = useCallback(
+    (id: FacilityId): ActionResult => {
+      const out = buildFacility(state.characters[me].job, state.shelter, id, now);
+      if (!out.ok) return out;
+      setState((s) => ({
+        ...s,
+        shelter: out.shelter,
+        shelterLog: pushLog(s, [{ at: now, text: `${josa(myName, "이/가")} ${out.message}` }]),
+      }));
+      return { ok: true, message: `${facilityById(id).name} 완성` };
+    },
+    [state, me, now, myName],
+  );
+
+  const craft = useCallback(
+    (equipmentId: string, target: PlayerId): ActionResult => {
+      const out = craftEquipment(state.characters[me].job, state.shelter, equipmentId, state.characters[target]);
+      if (!out.ok) return out;
+      const gear = equipmentById(equipmentId).name;
+      const text = target === me
+        ? `${josa(myName, "이/가")} 자기가 쓸 ${josa(gear, "을/를")} 만들었다.`
+        : `${josa(myName, "이/가")} ${out.message}`;
+      setState((s) => ({
+        ...s,
+        shelter: out.shelter,
+        characters: { ...s.characters, [target]: out.character },
+        shelterLog: pushLog(s, [{ at: now, text }]),
+      }));
+      return { ok: true, message: `${gear} 완성` };
+    },
+    [state, me, now, myName],
   );
 
   const fastForward = useCallback((hours: number) => {
@@ -216,11 +310,14 @@ export function useDemoGame() {
     partner,
     character: state.characters[me],
     partnerCharacter: state.characters[partner],
-    inventory: state.inventories[me],
+    shelter: state.shelter,
+    stash: state.shelter.stash,
     activeExpedition,
     partnerExpedition: state.expeditions.find((e) => e.characterId === partner) ?? null,
     reports: state.reports,
-    actions: { start, cook: doCook, eat: doEat, treat: doTreat, fastForward, switchPlayer, reset },
+    actions: {
+      start, cookRecipe, eat: doEat, treat: doTreat, build, craft, fastForward, switchPlayer, reset,
+    },
   };
 }
 

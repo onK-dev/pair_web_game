@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildFacility,
+  collectProduction,
   cook,
+  craftEquipment,
+  emptyShelter,
+  planRecipe,
+  RECIPES,
+  shelterBonuses,
   createCharacter,
   eat,
   findRecipe,
@@ -10,7 +17,6 @@ import {
   templateNarration,
   treat,
   ZONES,
-  type Inventory,
 } from "@game";
 
 const NOW = Date.UTC(2026, 11, 3, 9, 0, 0);
@@ -20,8 +26,8 @@ describe("원정", () => {
     const c = createCharacter("c1", "하린", "medic", NOW);
     const s = startExpedition(c, { baguette: 1 }, { id: "exp-1", zoneId: "vineyard", mode: "explore", durationHours: 2, rations: ["baguette"] }, NOW);
     if (!s.ok) throw new Error(s.reason);
-    const a = resolveExpedition(s.expedition, s.character, s.inventory);
-    const b = resolveExpedition(s.expedition, s.character, s.inventory);
+    const a = resolveExpedition(s.expedition, s.character, s.stash);
+    const b = resolveExpedition(s.expedition, s.character, s.stash);
     expect(a.result).toEqual(b.result);
   });
 
@@ -30,7 +36,7 @@ describe("원정", () => {
     const s = startExpedition(c, { chorizo: 2 }, { id: "e", zoneId: "old_town", mode: "explore", durationHours: 4, rations: ["chorizo"] }, NOW);
     expect(s.ok).toBe(true);
     if (!s.ok) return;
-    expect(s.inventory).toEqual({ chorizo: 1 });
+    expect(s.stash).toEqual({ chorizo: 1 });
     expect(s.expedition.endsAt - NOW).toBe(4 * HOUR_MS);
   });
 
@@ -53,7 +59,7 @@ describe("원정", () => {
         const c = createCharacter("c", "A", job, NOW);
         const s = startExpedition(c, {}, { id: `e${i}`, zoneId: "gendarmerie", mode: "explore", durationHours: 1, rations: [] }, NOW);
         if (!s.ok) throw new Error(s.reason);
-        const r = resolveExpedition(s.expedition, s.character, s.inventory);
+        const r = resolveExpedition(s.expedition, s.character, s.stash);
         sum += r.result.loot.filter((l) => salvageIds.has(l.itemId)).reduce((a, l) => a + l.qty, 0);
       }
       return sum;
@@ -67,7 +73,7 @@ describe("원정", () => {
       const c = { ...createCharacter("c", "A", "medic", NOW), hp: 5 };
       const s = startExpedition(c, {}, { id: `x${i}`, zoneId: "gendarmerie", mode: "hunt", durationHours: 8, rations: [] }, NOW);
       if (!s.ok) throw new Error(s.reason);
-      const r = resolveExpedition(s.expedition, s.character, s.inventory);
+      const r = resolveExpedition(s.expedition, s.character, s.stash);
       if (r.result.injured) {
         injuredSeen = true;
         expect(r.character.hp).toBeGreaterThan(0);
@@ -84,8 +90,8 @@ describe("원정", () => {
     const a = startExpedition(fresh, {}, params, NOW);
     const b = startExpedition(rested, {}, params, NOW);
     if (!a.ok || !b.ok) throw new Error("start failed");
-    const ra = resolveExpedition(a.expedition, a.character, a.inventory);
-    const rb = resolveExpedition(b.expedition, b.character, b.inventory);
+    const ra = resolveExpedition(a.expedition, a.character, a.stash);
+    const rb = resolveExpedition(b.expedition, b.character, b.stash);
     expect(rb.result.xpGained).toBeGreaterThan(ra.result.xpGained);
     expect(rb.result.restXpUsed).toBeGreaterThan(0);
   });
@@ -106,16 +112,16 @@ describe("요리", () => {
   });
 
   it("의무병은 2인분, 정비공은 1인분을 만든다", () => {
-    const inv: Inventory = { baguette: 1, wild_greens: 1 };
-    const m = cook("medic", inv, ["baguette", "wild_greens"]);
-    const k = cook("mechanic", inv, ["baguette", "wild_greens"]);
-    expect(m.ok && m.inventory.pilgrim_soup).toBe(2);
-    expect(k.ok && k.inventory.pilgrim_soup).toBe(1);
+    const shelter = emptyShelter({ baguette: 1, wild_greens: 1 });
+    const m = cook("medic", shelter, ["baguette", "wild_greens"]);
+    const k = cook("mechanic", shelter, ["baguette", "wild_greens"]);
+    expect(m.ok && m.stash.pilgrim_soup).toBe(2);
+    expect(k.ok && k.stash.pilgrim_soup).toBe(1);
   });
 
   it("의무병 전용 요리는 정비공이 만들 수 없다", () => {
-    expect(cook("mechanic", { herb: 1, water: 1 }, ["herb", "water"]).ok).toBe(false);
-    expect(cook("medic", { herb: 1, water: 1 }, ["herb", "water"]).ok).toBe(true);
+    expect(cook("mechanic", emptyShelter({ herb: 1, water: 1 }), ["herb", "water"]).ok).toBe(false);
+    expect(cook("medic", emptyShelter({ herb: 1, water: 1 }), ["herb", "water"]).ok).toBe(true);
   });
 
   it("먹으면 회복되고 최대 체력을 넘지 않는다", () => {
@@ -131,7 +137,122 @@ describe("요리", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.patient.injuredUntil).toBeNull();
-    expect(r.medicInventory.medicine).toBeUndefined();
+    expect(r.stash.medicine).toBeUndefined();
+  });
+});
+
+describe("요리 자동 채우기", () => {
+  const recipe = (id: string) => RECIPES.find((r) => r.id === id)!;
+
+  it("재료가 있으면 저장고에서 알맞은 재료를 골라 준다", () => {
+    const plan = planRecipe(recipe("pilgrim_soup"), "medic", emptyShelter({ rice: 1, baguette: 3, wild_greens: 1 }));
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.ingredients).toContain("baguette"); // 더 많이 쌓인 곡물부터 쓴다
+    expect(plan.ingredients).toContain("wild_greens");
+  });
+
+  it("재료가 모자라면 무엇이 모자란지 알려 준다", () => {
+    const plan = planRecipe(recipe("pilgrim_soup"), "medic", emptyShelter({ baguette: 1 }));
+    expect(plan.ok).toBe(false);
+    if (plan.ok) return;
+    expect(plan.missing).toContain("채소");
+  });
+
+  it("화덕 요리는 화덕이 없으면 만들 수 없다", () => {
+    const stash = { game_meat: 1, wine: 1, herb: 1, salt: 1, wild_greens: 1, water: 1 };
+    const withoutStove = planRecipe(recipe("wine_braise"), "medic", emptyShelter(stash));
+    expect(withoutStove.ok).toBe(false);
+    const withStove = planRecipe(recipe("wine_braise"), "medic", {
+      stash, facilities: { stove: { builtAt: NOW, lastCollectedAt: NOW } },
+    });
+    expect(withStove.ok).toBe(true);
+    if (withStove.ok) expect(cook("medic", { stash, facilities: { stove: { builtAt: NOW, lastCollectedAt: NOW } } }, withStove.ingredients).ok).toBe(true);
+  });
+
+  it("자동으로 고른 재료로 실제 요리가 된다 (모든 레시피)", () => {
+    const rich = { baguette: 3, rice: 3, game_meat: 3, chorizo: 3, jamon: 3, wild_greens: 3, herb: 3, canned_beans: 3, cheese: 3, salt: 3, olive_oil: 3, wine: 3, water: 3 };
+    const shelter = { stash: rich, facilities: { stove: { builtAt: NOW, lastCollectedAt: NOW } } };
+    for (const r of RECIPES) {
+      const plan = planRecipe(r, "medic", shelter);
+      expect(plan.ok, r.id).toBe(true);
+      if (!plan.ok) continue;
+      const out = cook("medic", shelter, plan.ingredients);
+      expect(out.ok && out.recipe.id, r.id).toBe(r.id);
+    }
+  });
+});
+
+describe("은신처", () => {
+  it("정비공은 재료로 화덕을 짓고, 의무병은 지을 수 없다", () => {
+    const shelter = emptyShelter({ scrap: 3, parts: 1 });
+    expect(buildFacility("medic", shelter, "stove", NOW).ok).toBe(false);
+    const r = buildFacility("mechanic", shelter, "stove", NOW);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.shelter.facilities.stove).toBeDefined();
+    expect(r.shelter.stash).toEqual({});
+    expect(buildFacility("mechanic", r.shelter, "stove", NOW).ok).toBe(false); // 이미 있음
+  });
+
+  it("빗물 정수기는 시간이 지나면 물을 만들고 상한을 넘지 않는다", () => {
+    const built = buildFacility("mechanic", emptyShelter({ scrap: 2, cloth: 2 }), "rain_collector", NOW);
+    if (!built.ok) throw new Error(built.reason);
+    const after5h = collectProduction(built.shelter, NOW + 5 * HOUR_MS);
+    expect(after5h.shelter.stash.water).toBe(2);
+    const after30h = collectProduction(after5h.shelter, NOW + 30 * HOUR_MS);
+    expect(after30h.shelter.stash.water).toBe(4);
+    // 꽉 찬 동안 흐른 시간은 쌓이지 않는다
+    const drained = { ...after30h.shelter, stash: {} };
+    expect(collectProduction(drained, NOW + 31 * HOUR_MS).shelter.stash.water ?? 0).toBe(0);
+  });
+
+  it("침대와 의무실이 휴식과 부상 회복을 바꾼다", () => {
+    const base = shelterBonuses(emptyShelter());
+    const upgraded = shelterBonuses({
+      stash: {}, facilities: { bed: { builtAt: NOW, lastCollectedAt: NOW }, infirmary: { builtAt: NOW, lastCollectedAt: NOW } },
+    });
+    expect(upgraded.restXpPerHour).toBe(base.restXpPerHour * 2);
+    expect(upgraded.injuryHours).toBeLessThan(base.injuryHours);
+  });
+
+  it("정비공은 작업대에서 동료의 장비를 만들어 입힌다", () => {
+    const medic = createCharacter("m", "A", "medic", NOW);
+    const noBench = craftEquipment("mechanic", emptyShelter({ cloth: 3, scrap: 1 }), "padded_jacket", medic);
+    expect(noBench.ok).toBe(false);
+    const shelter = { stash: { cloth: 3, scrap: 1 }, facilities: { workbench: { builtAt: NOW, lastCollectedAt: NOW } } };
+    expect(craftEquipment("medic", shelter, "padded_jacket", medic).ok).toBe(false);
+    const r = craftEquipment("mechanic", shelter, "padded_jacket", medic);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.character.equipment.armor).toBe("padded_jacket");
+    expect(r.shelter.stash).toEqual({});
+  });
+
+  it("재킷을 입으면 같은 원정에서 피해가 줄어든다", () => {
+    let plain = 0;
+    let armored = 0;
+    for (let i = 0; i < 300; i++) {
+      const c = createCharacter("c", "A", "medic", NOW);
+      const geared = { ...c, equipment: { armor: "padded_jacket" } };
+      const params = { id: `d${i}`, zoneId: "gendarmerie", mode: "hunt" as const, durationHours: 4 as const, rations: [] };
+      const a = startExpedition(c, {}, params, NOW);
+      const b = startExpedition(geared, {}, params, NOW);
+      if (!a.ok || !b.ok) throw new Error("start failed");
+      plain += resolveExpedition(a.expedition, a.character, {}).result.damageTaken;
+      armored += resolveExpedition(b.expedition, b.character, {}).result.damageTaken;
+    }
+    expect(armored).toBeLessThan(plain * 0.9);
+  });
+
+  it("전리품은 공용 저장고에 더해진다", () => {
+    const c = createCharacter("c", "A", "mechanic", NOW);
+    const s = startExpedition(c, { cheese: 1 }, { id: "loot", zoneId: "old_town", mode: "explore", durationHours: 2, rations: [] }, NOW);
+    if (!s.ok) throw new Error(s.reason);
+    const r = resolveExpedition(s.expedition, s.character, s.stash);
+    expect(r.stash.cheese).toBeGreaterThanOrEqual(1);
+    const total = (inv: Record<string, number>) => Object.values(inv).reduce((a, b) => a + b, 0);
+    expect(total(r.stash)).toBe(1 + r.result.loot.reduce((a, l) => a + l.qty, 0));
   });
 });
 
@@ -140,10 +261,11 @@ describe("서술", () => {
     const c = createCharacter("c1", "하린", "medic", NOW);
     const s = startExpedition(c, {}, { id: "n1", zoneId: "nive_river", mode: "hunt", durationHours: 1, rations: [] }, NOW);
     if (!s.ok) throw new Error(s.reason);
-    const r = resolveExpedition(s.expedition, s.character, s.inventory);
-    const text = templateNarration(r.result, c);
+    const r = resolveExpedition(s.expedition, s.character, s.stash);
+    const text = templateNarration(r.result, c, "도윤");
     expect(text).toContain("하린");
-    expect(text).toContain("니브강 둑");
+    expect(text).toContain("니브강");
+    expect(text).toContain("도윤");
   });
 });
 

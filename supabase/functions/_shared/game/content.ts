@@ -1,7 +1,7 @@
 // 챕터 1(생장피에드포르) 콘텐츠: 아이템, 지역, 레시피.
 // 수치는 1단계 테스트용 초안이다. 2주 플레이 후 조정한다.
 
-import type { ItemDef, RecipeDef, ZoneDef } from "./types.ts";
+import type { EquipmentDef, FacilityDef, FacilityId, ItemDef, RecipeDef, ZoneDef } from "./types.ts";
 
 export const ITEMS: Record<string, ItemDef> = {
   // 곡물
@@ -49,9 +49,9 @@ export const RECIPES: RecipeDef[] = [
   },
   {
     id: "game_stew", dishId: "game_stew", name: "사냥감 스튜",
-    requires: ["meat", "veg", "seasoning"], medicOnly: false, heal: 35,
+    requires: ["meat", "veg", "seasoning"], medicOnly: false, needsFacility: "stove", heal: 35,
     buff: { type: "lootBonus", value: 0.2 },
-    description: "육류 + 채소 + 조미료. 큰 회복, 원정 획득량 증가.",
+    description: "육류 + 채소 + 조미료. 큰 회복, 원정 획득량 증가. 화덕 필요.",
   },
   {
     id: "herb_tea", dishId: "herb_tea", name: "약초 차",
@@ -61,8 +61,8 @@ export const RECIPES: RecipeDef[] = [
   },
   {
     id: "wine_braise", dishId: "wine_braise", name: "와인 졸임",
-    requires: ["meat", "seasoning"], requiresItems: ["wine"], medicOnly: true, heal: 50,
-    description: "육류 + 와인. 아주 큰 회복. 의무병 전용.",
+    requires: ["meat", "seasoning"], requiresItems: ["wine"], medicOnly: true, needsFacility: "stove", heal: 50,
+    description: "육류 + 와인. 아주 큰 회복. 의무병 전용, 화덕 필요.",
   },
 ];
 
@@ -150,3 +150,81 @@ export const JOB_SPECIALTY: Record<"medic" | "mechanic", "forage" | "salvage"> =
   medic: "forage",
   mechanic: "salvage",
 };
+
+/** 은신처 시설. 정비공이 재료로 짓고, 두 사람이 함께 혜택을 받는다 */
+export const FACILITIES: FacilityDef[] = [
+  {
+    id: "stove", name: "화덕", builder: "mechanic",
+    cost: { scrap: 3, parts: 1 },
+    description: "사냥감 스튜, 와인 졸임 같은 고급 요리를 할 수 있다.",
+  },
+  {
+    id: "rain_collector", name: "빗물 정수기", builder: "mechanic",
+    cost: { scrap: 2, cloth: 2 },
+    description: "2시간마다 깨끗한 물이 1개씩 고인다 (최대 4개).",
+    produces: { itemId: "water", everyHours: 2, cap: 4 },
+  },
+  {
+    id: "workbench", name: "작업대", builder: "mechanic",
+    cost: { scrap: 4, parts: 2 },
+    description: "두 사람이 쓸 무기, 재킷, 배낭, 손전등을 만들 수 있다.",
+  },
+  {
+    id: "bed", name: "제대로 된 침대", builder: "mechanic",
+    cost: { cloth: 3, scrap: 2 },
+    description: "쉬는 동안 휴식 보너스가 두 배로 빨리 쌓이고, 상한도 늘어난다.",
+  },
+  {
+    id: "garden", name: "지하 텃밭", builder: "any",
+    cost: { scrap: 1, cloth: 1, water: 2 },
+    description: "3시간마다 들나물이 1개씩 자란다 (최대 3개).",
+    produces: { itemId: "wild_greens", everyHours: 3, cap: 3 },
+  },
+  {
+    id: "infirmary", name: "의무실", builder: "medic",
+    cost: { cloth: 2, parts: 1, medicine: 1 },
+    description: "쓰러졌을 때 부상 기간이 4시간에서 2시간으로 줄어든다.",
+  },
+];
+
+export function facilityById(id: FacilityId): FacilityDef {
+  const f = FACILITIES.find((x) => x.id === id);
+  if (!f) throw new Error(`알 수 없는 시설: ${id}`);
+  return f;
+}
+
+/** 작업대에서 정비공이 만드는 장비. 만든 장비는 나나 동료에게 바로 착용시킨다 */
+export const EQUIPMENT: EquipmentDef[] = [
+  {
+    id: "pipe_spear", name: "쇠파이프 창", slot: "weapon",
+    cost: { scrap: 3, parts: 1 },
+    effects: { damageReduction: 0.15, huntBonus: 1 },
+    description: "피해 15% 감소, 사냥할 때 고기를 더 얻는다.",
+  },
+  {
+    id: "padded_jacket", name: "덧댄 재킷", slot: "armor",
+    cost: { cloth: 3, scrap: 1 },
+    effects: { damageReduction: 0.2 },
+    description: "피해 20% 감소.",
+  },
+  {
+    id: "mended_pack", name: "수선한 배낭", slot: "bag",
+    cost: { cloth: 2, parts: 1 },
+    effects: { lootBonus: 0.25 },
+    description: "수색할 때마다 25% 확률로 하나 더 챙긴다.",
+  },
+  {
+    id: "flashlight", name: "손전등", slot: "tool",
+    cost: { parts: 2, fuel: 1 },
+    effects: { cacheBonus: 0.15 },
+    description: "숨겨진 물자를 찾을 확률이 높아진다.",
+  },
+];
+
+export function equipmentById(id: string): EquipmentDef {
+  const e = EQUIPMENT.find((x) => x.id === id);
+  if (!e) throw new Error(`알 수 없는 장비: ${id}`);
+  return e;
+}
+
+export const SLOT_LABEL = { weapon: "무기", armor: "옷", bag: "가방", tool: "도구" } as const;
