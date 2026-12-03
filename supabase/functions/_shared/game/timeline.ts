@@ -186,9 +186,53 @@ function bag(rng: () => number, items: string[]) {
   return draw;
 }
 
-/** 사이 줄 간격: 1.5~3.5분 (평균 2.5분) */
-const FILL_MIN = 1.5 * 60 * 1000;
-const FILL_MAX = 3.5 * 60 * 1000;
+// 전조: 전투 직전 10분 동안 적의 종류에 맞춰 점점 가까워지는 기척
+const OMEN: Record<string, string[]> = {
+  infected: [
+    "멀리서 무언가 질질 끌리는 소리가 났다.", "바람에 썩은 냄새가 섞여 왔다.",
+    "발밑에 찢어진 옷 조각이 떨어져 있었다. 말라붙은 핏자국이 있었다.", "누군가 벽을 긁는 소리가 들렸다. 일정한 간격이었다.",
+    "그림자 하나가 창문 뒤를 스쳐 지나갔다.", "낮게 웅얼거리는 소리가 들렸다. 말은 아니었다.",
+    "길바닥에 신발 한 짝이 떨어져 있었다. 주인은 보이지 않았다.", "썩은 냄새가 점점 짙어졌다.",
+  ],
+  beast: [
+    "진흙에 찍힌 발자국이 아직 축축했다.", "덤불 저편에서 무언가 킁킁거렸다.", "짐승 냄새가 짙어졌다.",
+    "나뭇가지 부러지는 소리가 났다. 가까웠다.", "물어뜯긴 뼈가 길가에 흩어져 있었다.",
+    "낮은 으르렁거림이 바람을 타고 들려왔다.", "가시덤불에 털 뭉치가 걸려 있었다. 아직 윤기가 돌았다.",
+    "풀숲이 한 줄로 길게 눌려 있었다. 무언가 지나간 자리였다.",
+  ],
+  unknown: [
+    "수면에 거품 몇 개가 올라왔다.", "물가의 개구리 울음이 일제히 멎었다.", "강물 위로 무언가 길게 미끄러졌다.",
+    "물속에서 둔탁하게 무언가 부딪쳤다.", "갈대가 바람과 반대 방향으로 흔들렸다.", "물비린내가 갑자기 짙어졌다.",
+  ],
+};
+const OMEN_COMMON = ["걸음을 멈췄다. 무언가 이상했다.", "새소리가 뚝 끊겼다.", "목덜미의 털이 곤두섰다.", "손에 땀이 뱄다.", "심장이 빨리 뛰기 시작했다."];
+const OMEN_STANCE: Record<string, string[]> = {
+  fight: ["무기를 고쳐 쥐었다. 올 테면 오라지.", "피할 생각은 없었다. 숨을 고르며 기다렸다."],
+  careful: ["돌아갈 길을 한 번 더 확인했다.", "등 뒤를 벽에 붙이고 주위를 살폈다."],
+  stealth: ["몸을 최대한 낮췄다.", "숨을 참고 그림자 속으로 물러났다."],
+};
+
+// 여운: 전투가 끝난 직후 한두 줄
+const AFTERMATH: Record<string, string[]> = {
+  won: ["숨을 몰아쉬었다. 손이 아직 떨리고 있었다.", "쓰러진 것을 한참 내려다보았다.", "상처를 살폈다. 깊지는 않았다.",
+    "무기에 묻은 것을 풀잎에 닦아 냈다.", "주변이 다시 조용해졌다. 그 조용함이 낯설었다."],
+  fled: ["한참을 달린 뒤에야 멈춰 섰다.", "뒤를 돌아보았다. 따라오지는 않았다.", "숨이 가라앉기까지 오래 걸렸다.",
+    "그쪽 길은 크게 돌아가기로 했다."],
+  avoided: ["그것이 멀어질 때까지 꼼짝하지 않았다.", "참았던 숨을 천천히 내쉬었다.", "들키지 않았다. 조심스럽게 다시 걸음을 옮겼다."],
+};
+
+/** 간격(분): 평소, 전조(전투 직전), 여운(전투 직후), 쓰러져 돌아가는 길 */
+const PACE = {
+  calm: [4, 6],
+  omen: [1, 2],
+  after: [1.5, 2.5],
+  crawl: [5, 8],
+} as const;
+/** 전투 시작 몇 분 전부터 전조가 빨라지는가 */
+const OMEN_WINDOW = 10 * MIN;
+/** 전투가 끝나고 몇 분 동안 여운이 이어지는가 */
+const AFTER_WINDOW = 5 * MIN;
+const AFTER_LINES = 2;
 
 const DEPART: Record<string, string[]> = {
   fight: ["{N은} 무기를 고쳐 쥐고 저장고 문을 나섰다. 오늘은 피하지 않을 생각이었다.", "{N은} 신발 끈을 단단히 묶었다. 마주치는 것은 전부 상대할 각오였다."],
@@ -243,6 +287,7 @@ export function buildTimeline(result: ExpeditionResult, character: Character, pa
   const partnerPool = P ? [...TRAVEL_PARTNER] : [];
   let usedSpecialty = false;
   let downAt: number | null = null;
+  const fights: { start: number; end: number; kind: string; outcome: Encounter["outcome"]; afterUsed: number }[] = [];
 
   searches.forEach((step, k) => {
     if (step.t !== "search") return;
@@ -278,29 +323,28 @@ export function buildTimeline(result: ExpeditionResult, character: Character, pa
       const t0 = slot + slotLen * 0.6;
       const gap = Math.min(1.5 * MIN, (slotLen * 0.35) / lines.length);
       lines.forEach((l, j) => add(t0 + j * gap, "combat", l.text, l.kind));
+      fights.push({ start: t0, end: t0 + (lines.length - 1) * gap, kind, outcome: enc.outcome, afterUsed: 0 });
       if (enc.outcome === "down") downAt = t0 + lines.length * gap;
     }
   });
 
   if (downAt !== null) {
     add(downAt + MIN, "down", pick(DOWN));
-    const downBag = bag(rng, DOWN_FILL);
-    return fillGaps(out, D, rng, () => ({ kind: "down", text: downBag() }), 2.5);
+  } else {
+    for (const step of result.steps) {
+      if (step.t === "cache") {
+        add(0.89 * D, "find", `돌무더기 사이에 누군가 숨겨 둔 꾸러미가 있었다. ${ITEMS[step.itemId]?.name ?? step.itemId} ${step.qty}개.`);
+      }
+      if (step.t === "blueprint") {
+        const g = equipmentById(step.id).name;
+        add(0.91 * D, "find", `접힌 종이 한 장. 펼쳐 보니 ${g} 설계도였다.${P ? ` ${P}에게 보여 줘야 한다.` : ""}`);
+      }
+    }
+    add(0.94 * D, "return", pick(RETURN_WAY));
+    add(D - 2 * MIN, "return", fill(pick(P ? ARRIVE_PARTNER : ARRIVE)));
   }
 
-  for (const step of result.steps) {
-    if (step.t === "cache") {
-      add(0.89 * D, "find", `돌무더기 사이에 누군가 숨겨 둔 꾸러미가 있었다. ${ITEMS[step.itemId]?.name ?? step.itemId} ${step.qty}개.`);
-    }
-    if (step.t === "blueprint") {
-      const g = equipmentById(step.id).name;
-      add(0.91 * D, "find", `접힌 종이 한 장. 펼쳐 보니 ${g} 설계도였다.${P ? ` ${P}에게 보여 줘야 한다.` : ""}`);
-    }
-  }
-  add(0.94 * D, "return", pick(RETURN_WAY));
-  add(D - 2 * MIN, "return", fill(pick(P ? ARRIVE_PARTNER : ARRIVE)));
-
-  // 큰 사건 사이를 짧은 줄로 채운다
+  // 큰 사건 사이를 짧은 줄로 채운다. 평소에는 느리게, 전투가 다가오면 빠르게.
   const places = PLACES[zone.id] ?? ["주변"];
   const bags = {
     ambient: bag(rng, [...(AMBIENT[zone.id] ?? []), ...travelPool]),
@@ -309,16 +353,23 @@ export function buildTimeline(result: ExpeditionResult, character: Character, pa
     empty: bag(rng, EMPTY_SEARCH.flatMap((t) => places.map((pl) => t.replaceAll("{PL}{을}", josa(pl, "을/를")).replaceAll("{PL}", pl)))),
     stance: bag(rng, STANCE_FILL[result.stance] ?? STANCE_FILL.careful),
     hunt: bag(rng, HUNT_FILL),
-    partner: bag(rng, P ? partnerPool.length > 0 ? partnerPool : TRAVEL_PARTNER : []),
+    partner: bag(rng, P ? (partnerPool.length > 0 ? partnerPool : TRAVEL_PARTNER) : []),
     thought: bag(rng, THOUGHTS),
   };
   const weights: [keyof typeof bags, number][] = [
     ["ambient", 26], ["generic", 12], ["micro", 14], ["empty", 14], ["thought", 12], ["stance", 7],
     ["hunt", result.mode === "hunt" ? 10 : 0], ["partner", P ? 5 : 0],
   ];
+  const omenBags: Record<string, ReturnType<typeof bag>> = {};
+  const omenBag = (kind: string) =>
+    (omenBags[kind] ??= bag(rng, [...(OMEN[kind] ?? OMEN.infected), ...OMEN_COMMON, ...(OMEN_STANCE[result.stance] ?? [])]));
+  const afterBags: Record<string, ReturnType<typeof bag>> = {};
+  const afterBag = (outcome: string) => (afterBags[outcome] ??= bag(rng, AFTERMATH[outcome] ?? AFTERMATH.won));
+  const crawlBag = bag(rng, DOWN_FILL);
   let lastKey: keyof typeof bags | null = null;
-  return fillGaps(out, D, rng, () => {
-    // 아직 남은 문장이 있는 주머니에서만 뽑는다. 전부 바닥나면 그때 다시 채운다. 같은 종류는 연달아 쓰지 않는다
+
+  const calmLine = (): Pick<TimelineEntry, "kind" | "text"> => {
+    // 아직 남은 문장이 있는 주머니에서만 뽑는다. 같은 종류는 연달아 쓰지 않는다
     let live = weights.filter(([key, w]) => w > 0 && bags[key].left() > 0);
     if (live.length === 0) live = weights.filter(([, w]) => w > 0);
     if (live.length > 1) live = live.filter(([key]) => key !== lastKey);
@@ -331,26 +382,42 @@ export function buildTimeline(result: ExpeditionResult, character: Character, pa
       }
     }
     return { kind: "travel", text: fill(bags.micro()) };
-  });
+  };
+
+  /** 지금 시각 t에 어떤 속도로 무엇을 쓸지 정한다 */
+  const moment = (t: number) => {
+    if (downAt !== null && t > downAt) return { pace: PACE.crawl, line: () => ({ kind: "down" as const, text: crawlBag() }) };
+    const coming = fights.find((f) => f.start > t && f.start - t <= OMEN_WINDOW);
+    if (coming) return { pace: PACE.omen, line: () => ({ kind: "omen" as const, text: omenBag(coming.kind)() }) };
+    const past = fights.find((f) => f.outcome !== "down" && t > f.end && t - f.end <= AFTER_WINDOW && f.afterUsed < AFTER_LINES);
+    if (past) {
+      return { pace: PACE.after, line: () => { past.afterUsed += 1; return { kind: "travel" as const, text: afterBag(past.outcome)() }; } };
+    }
+    return { pace: PACE.calm, line: calmLine };
+  };
+
+  return fillGaps(out, D, rng, moment);
 }
 
-/** 기록 줄 사이의 빈 시간을 2~3분 간격의 사이 줄로 채운다 (scale배만큼 성기게) */
+/** 기록 줄 사이의 빈 시간을 채운다. 간격과 문장은 그 시각의 상황(moment)이 정한다 */
 function fillGaps(
   entries: TimelineEntry[],
   D: number,
   rng: () => number,
-  next: () => { kind: TimelineEntry["kind"]; text: string },
-  scale = 1,
+  moment: (t: number) => { pace: readonly [number, number]; line: () => Pick<TimelineEntry, "kind" | "text"> },
 ): TimelineEntry[] {
   const sorted = [...entries].sort((a, b) => a.at - b.at);
   const result: TimelineEntry[] = [];
-  const step = () => (FILL_MIN + rng() * (FILL_MAX - FILL_MIN)) * scale;
+  const step = (t: number) => {
+    const [lo, hi] = moment(t).pace;
+    return (lo + rng() * (hi - lo)) * MIN;
+  };
   for (let i = 0; i < sorted.length; i++) {
     result.push(sorted[i]);
     const from = sorted[i].at;
     const to = i + 1 < sorted.length ? sorted[i + 1].at : D;
-    for (let t = from + step(); t < to - FILL_MIN * 0.6; t += step()) {
-      const line = next();
+    for (let t = from + step(from); t < to - 0.5 * MIN; t += step(t)) {
+      const line = moment(t).line();
       result.push({ at: Math.round(t), kind: line.kind, text: line.text });
     }
   }

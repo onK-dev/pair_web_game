@@ -289,7 +289,7 @@ export type ExpeditionStep =
 /** 실시간 원정 기록 한 줄. at은 출발 시각부터의 경과(ms) */
 export interface TimelineEntry {
   at: number;
-  kind: "depart" | "travel" | "search" | "combat" | "find" | "return" | "down";
+  kind: "depart" | "travel" | "omen" | "search" | "combat" | "find" | "return" | "down";
   /** 전투 줄이면 세부 종류 (공격, 피격, 막음 등). 화면 색 구분용 */
   combat?: CombatLine["kind"];
   text: string;

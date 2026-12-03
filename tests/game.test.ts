@@ -383,16 +383,23 @@ describe("실시간 원정 기록", () => {
     }
   });
 
-  it("줄 사이 간격은 평균 3분 이하, 최대 5분 이하다 (쓰러진 경우 제외)", () => {
-    for (let i = 0; i < 30; i++) {
+  it("평소에는 느리고(최대 7분), 전투 직전 10분은 전조가 빨라진다", () => {
+    const M = 60 * 1000;
+    let omens = 0;
+    let fights = 0;
+    for (let i = 0; i < 40; i++) {
       const c = createCharacter("c1", "하린", "medic", NOW);
-      const { s, r } = go(c, at(), { id: `gap${i}`, zoneId: "pilgrim_street", durationHours: 2 });
+      const { s, r } = go(c, at(), { id: `pace${i}`, zoneId: "vineyard", durationHours: 4, stance: "fight" });
       if (r.result.injured) continue;
       const tl = buildTimeline(r.result, s.character, "도윤");
       const gaps = tl.slice(1).map((e, j) => e.at - tl[j].at);
-      expect(Math.max(...gaps)).toBeLessThanOrEqual(5 * 60 * 1000);
-      expect(gaps.reduce((a, b) => a + b, 0) / gaps.length).toBeLessThanOrEqual(3 * 60 * 1000);
+      expect(Math.max(...gaps)).toBeLessThanOrEqual(7 * M);
+      const starts = tl.filter((e, j) => e.kind === "combat" && tl[j - 1]?.kind !== "combat").map((e) => e.at);
+      fights += starts.length;
+      for (const f of starts) omens += tl.filter((e) => e.kind === "omen" && e.at < f && f - e.at <= 10 * M).length;
     }
+    expect(fights).toBeGreaterThan(0);
+    expect(omens / fights).toBeGreaterThanOrEqual(3);
   });
 
   it("지금 시각까지 지난 줄만 공개된다", () => {

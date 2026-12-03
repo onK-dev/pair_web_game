@@ -191,3 +191,4 @@ p { margin: 6px 0; line-height: 1.6; }
 .live-log .cl-hurt .ll-text, .live-log .cl-down .ll-text { color: var(--danger); }
 .live-log .cl-block .ll-text, .live-log .cl-dodge .ll-text, .live-log .cl-sneak .ll-text { color: var(--good); }
 .live-log .cl-win .ll-text { font-weight: 700; }
+.ll-omen .ll-text { color: #d9b58a; }
