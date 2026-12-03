@@ -8,3 +8,4 @@ export * from "./cooking.ts";
 export * from "./narration.ts";
 export * from "./josa.ts";
 export * from "./shelter.ts";
+export * from "./crafting.ts";

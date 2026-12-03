@@ -1,6 +1,11 @@
 import { useMemo, useState } from "react";
 import {
   DURATIONS_HOURS,
+  isAtWorkbench,
+  RECIPES,
+  STANCE_HELP,
+  STANCE_LABEL,
+  type Stance,
   isInjured,
   ITEMS,
   josa,
@@ -17,9 +22,10 @@ import { formatRemaining, itemName } from "./format";
 const RISK_LABEL = { 1: "낮음", 2: "보통", 3: "높음" } as const;
 
 export function ExpeditionTab({ game, flash }: { game: DemoGame; flash: (msg: string) => void }) {
-  const { character, stash: inventory, activeExpedition, now } = game;
+  const { character, stash: inventory, activeExpedition, now, shelter } = game;
   const [zoneId, setZoneId] = useState(ZONES[0].id);
   const [mode, setMode] = useState<ExpeditionMode>("explore");
+  const [stance, setStance] = useState<Stance>("careful");
   const [hours, setHours] = useState<DurationHours>(2);
   const [rations, setRations] = useState<string[]>([]);
 
@@ -34,6 +40,7 @@ export function ExpeditionTab({ game, flash }: { game: DemoGame; flash: (msg: st
         <h2>원정 중</h2>
         <p>
           {zoneById(activeExpedition.zoneId).name}에서 {activeExpedition.mode === "hunt" ? "사냥" : "탐사"} 중이다.
+          {" "}작전: {STANCE_LABEL[activeExpedition.stance]}.
         </p>
         <p className="big">{formatRemaining(activeExpedition.endsAt - now)} 뒤 귀환</p>
         <p className="muted">돌아오면 알림과 함께 귀환 보고서가 도착한다.</p>
@@ -50,11 +57,23 @@ export function ExpeditionTab({ game, flash }: { game: DemoGame; flash: (msg: st
     );
   }
 
+  if (isAtWorkbench(shelter, character.id) && shelter.workbench) {
+    return (
+      <section className="card">
+        <h2>작업대에서 일하는 중</h2>
+        <p>손을 뗄 수 없는 작업이다. 끝나야 원정을 떠날 수 있다.</p>
+        <p className="big">{formatRemaining(shelter.workbench.endsAt - now)} 뒤 완성</p>
+      </section>
+    );
+  }
+
   const needed = RATIONS_NEEDED[hours];
+  /** 권장량보다 하나 더 챙길 수 있다 (버프 요리용) */
+  const maxRations = Math.max(needed, 1) + 1;
   const countSelected = (id: string) => rations.filter((r) => r === id).length;
   const toggleRation = (id: string) => {
     const have = inventory[id] ?? 0;
-    if (countSelected(id) < have && rations.length < Math.max(needed, 1)) setRations([...rations, id]);
+    if (countSelected(id) < have && rations.length < maxRations) setRations([...rations, id]);
     else setRations(rations.filter((r, i) => !(r === id && i === rations.lastIndexOf(id))));
   };
 
@@ -105,6 +124,16 @@ export function ExpeditionTab({ game, flash }: { game: DemoGame; flash: (msg: st
       </section>
 
       <section className="card">
+        <h3>작전</h3>
+        <div className="segmented">
+          {(["fight", "careful", "stealth"] as Stance[]).map((st) => (
+            <button key={st} className={stance === st ? "on" : ""} onClick={() => setStance(st)}>{STANCE_LABEL[st]}</button>
+          ))}
+        </div>
+        <p className="muted small">{STANCE_HELP[stance]}</p>
+      </section>
+
+      <section className="card">
         <h3>챙길 식량 {needed > 0 ? `(권장 ${needed}개)` : "(필요 없음)"}</h3>
         {rationStock.length === 0 && <p className="muted">저장고에 챙길 식량이 없다.</p>}
         <div className="chips">
@@ -114,13 +143,14 @@ export function ExpeditionTab({ game, flash }: { game: DemoGame; flash: (msg: st
             </button>
           ))}
         </div>
+        <BuffSummary rations={rations} />
         {rations.length < needed && <p className="warn small">식량이 모자라면 배를 곯아 피해가 커진다.</p>}
       </section>
 
       <button
         className="btn btn-primary"
         onClick={() => {
-          const r = game.actions.start({ zoneId, mode, durationHours: hours, rations });
+          const r = game.actions.start({ zoneId, mode, stance, durationHours: hours, rations });
           if (r.ok) {
             setRations([]);
             flash("원정을 떠났다.");
@@ -131,4 +161,19 @@ export function ExpeditionTab({ game, flash }: { game: DemoGame; flash: (msg: st
       </button>
     </div>
   );
+}
+
+const BUFF_TEXT = { attack: "공격", defense: "방어", dodge: "회피", lootBonus: "획득량" } as const;
+
+function BuffSummary({ rations }: { rations: string[] }) {
+  const buffs = [...new Set(rations)]
+    .map((id) => RECIPES.find((r) => r.dishId === id))
+    .filter((r) => r?.buff)
+    .map((r) => {
+      const b = r!.buff!;
+      const v = b.type === "attack" || b.type === "defense" ? `+${b.value}` : `+${Math.round(b.value * 100)}%`;
+      return `${r!.name}: ${BUFF_TEXT[b.type]} ${v}`;
+    });
+  if (buffs.length === 0) return <p className="muted small">의무병의 버프 요리를 챙기면 원정 내내 전투가 수월해진다.</p>;
+  return <p className="small good">{buffs.join(" · ")}</p>;
 }

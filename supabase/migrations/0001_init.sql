@@ -4,8 +4,9 @@
 create table public.parties (
   id uuid primary key default gen_random_uuid(),
   name text not null default '남은 길',
-  -- 두 사람이 함께 쓰는 은신처: 공용 저장고(stash)와 시설(facilities). 게임 규칙 코드의 Shelter 타입과 같은 모양
-  shelter jsonb not null default '{"stash": {}, "facilities": {}}'::jsonb,
+  -- 두 사람이 함께 쓰는 은신처: 공용 저장고(stash), 시설(facilities), 설계도(blueprints), 작업대 작업(workbench), 보관대(rack).
+  -- 게임 규칙 코드의 Shelter 타입과 같은 모양
+  shelter jsonb not null default '{"stash": {}, "facilities": {}, "blueprints": ["pipe_spear", "padded_jacket"], "workbench": null, "rack": []}'::jsonb,
   -- 동시에 두 곳에서 은신처를 고칠 때 덮어쓰기를 막는 버전 번호 (낙관적 잠금)
   shelter_version integer not null default 0,
   created_at timestamptz not null default now()
@@ -35,6 +36,8 @@ create table public.expeditions (
   character_id uuid not null references public.characters(id) on delete cascade,
   zone_id text not null,
   mode text not null check (mode in ('explore', 'hunt')),
+  -- 작전: 교전(fight), 신중(careful), 은신(stealth)
+  stance text not null default 'careful' check (stance in ('fight', 'careful', 'stealth')),
   duration_hours int not null check (duration_hours in (1, 2, 4, 8)),
   rations text[] not null default '{}',
   started_at timestamptz not null default now(),
@@ -65,6 +68,18 @@ create table public.shelter_log (
   created_at timestamptz not null default now()
 );
 
+-- 작업대 제작·수리·강화가 끝나면 남는 작업 일지
+create table public.craft_notes (
+  id text primary key,
+  party_id uuid not null references public.parties(id) on delete cascade,
+  maker_id uuid not null references public.characters(id) on delete cascade,
+  target_id uuid not null references public.characters(id) on delete cascade,
+  kind text not null check (kind in ('craft', 'repair', 'upgrade')),
+  title text not null,
+  text text not null,
+  created_at timestamptz not null default now()
+);
+
 create table public.push_subscriptions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -85,6 +100,7 @@ alter table public.characters enable row level security;
 alter table public.expeditions enable row level security;
 alter table public.reports enable row level security;
 alter table public.shelter_log enable row level security;
+alter table public.craft_notes enable row level security;
 alter table public.push_subscriptions enable row level security;
 
 create policy "party read" on public.parties for select using (public.is_party_member(id));
@@ -93,6 +109,7 @@ create policy "characters read" on public.characters for select using (public.is
 create policy "expeditions read" on public.expeditions for select using (public.is_party_member(party_id));
 create policy "reports read" on public.reports for select using (public.is_party_member(party_id));
 create policy "shelter log read" on public.shelter_log for select using (public.is_party_member(party_id));
+create policy "craft notes read" on public.craft_notes for select using (public.is_party_member(party_id));
 -- 푸시 구독은 본인 것만 등록·삭제
 create policy "own push subs" on public.push_subscriptions for all
   using (user_id = auth.uid()) with check (user_id = auth.uid());
@@ -133,7 +150,7 @@ $$;
 revoke all on function public.settle_expedition from public, anon, authenticated;
 
 -- 실시간 갱신(원정 귀환, 저장고 기록, 공용 저장고)을 받을 테이블
-alter publication supabase_realtime add table public.reports, public.expeditions, public.shelter_log, public.characters, public.parties;
+alter publication supabase_realtime add table public.reports, public.expeditions, public.shelter_log, public.characters, public.parties, public.craft_notes;
 
 -- 원정 정산 함수 예약 실행 (5분마다). 프로젝트 URL과 키를 넣은 뒤 SQL 편집기에서 따로 실행한다.
 -- select cron.schedule('resolve-expeditions', '*/5 * * * *', $$

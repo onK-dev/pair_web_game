@@ -1,6 +1,6 @@
 // 음식 조합, 먹기, 치료. 재료와 요리는 모두 공용 저장고에 있다.
 
-import { facilityById, ITEMS, MEDIC_SERVINGS, RECIPES } from "./content.ts";
+import { facilityById, ITEMS, RECIPES } from "./content.ts";
 import { addItems, hasItems, removeItems } from "./inventory.ts";
 import { josa } from "./josa.ts";
 import type { Character, FacilityId, Inventory, Job, RecipeDef, Shelter } from "./types.ts";
@@ -80,7 +80,7 @@ export function planRecipe(recipe: RecipeDef, job: Job, shelter: Shelter): Recip
 }
 
 export type CookOutcome =
-  | { ok: true; recipe: RecipeDef; servings: number; stash: Inventory }
+  | { ok: true; recipe: RecipeDef; stash: Inventory }
   | { ok: false; reason: string };
 
 export function cook(job: Job, shelter: Shelter, ingredientIds: string[]): CookOutcome {
@@ -92,9 +92,8 @@ export function cook(job: Job, shelter: Shelter, ingredientIds: string[]): CookO
   if (recipe.needsFacility && !shelter.facilities[recipe.needsFacility]) {
     return { ok: false, reason: `${josa(facilityById(recipe.needsFacility).name, "이/가")} 있어야 만들 수 있다.` };
   }
-  const servings = job === "medic" ? MEDIC_SERVINGS : 1;
-  const stash = addItems(removeItems(shelter.stash, ingredientIds), [{ itemId: recipe.dishId, qty: servings }]);
-  return { ok: true, recipe, servings, stash };
+  const stash = addItems(removeItems(shelter.stash, ingredientIds), [{ itemId: recipe.dishId, qty: 1 }]);
+  return { ok: true, recipe, stash };
 }
 
 export function healValueOf(itemId: string): number {

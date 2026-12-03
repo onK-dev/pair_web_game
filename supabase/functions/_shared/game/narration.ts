@@ -1,10 +1,11 @@
 // LLM 서술용 입력 만들기와, LLM을 못 쓸 때의 템플릿 서술.
 // 원칙: 결과(숫자)는 코드가 정하고, 이야기는 LLM이 쓴다. LLM에는 결과 데이터만 넘기고 바꾸지 못하게 한다.
 
-import { equipmentById, ITEMS, JOB_LABEL, zoneById } from "./content.ts";
+import { equipmentById, ITEMS, JOB_LABEL, STANCE_LABEL, zoneById } from "./content.ts";
+import { gearName } from "./crafting.ts";
 import { josa } from "./josa.ts";
 import { createRng } from "./rng.ts";
-import type { Character, ExpeditionResult } from "./types.ts";
+import type { Character, Encounter, ExpeditionResult } from "./types.ts";
 
 /** 시스템 프롬프트: 세계관 규칙. 바뀌지 않으므로 프롬프트 캐싱 대상이다 */
 export const WORLD_BIBLE = `당신은 2인용 생존 텍스트 RPG "남은 길"의 서술자다.
@@ -23,7 +24,9 @@ export const WORLD_BIBLE = `당신은 2인용 생존 텍스트 RPG "남은 길"�
 - 프랑스어·스페인어 단어는 가끔, 짧게만 쓴다.
 
 [규칙]
-- 주어진 결과 데이터(전리품, 피해, 부상, 레벨업)를 그대로 따른다. 수치를 바꾸거나 없는 물건을 지어내지 않는다.
+- 주어진 결과 데이터(전리품, 피해, 부상, 레벨업, 전투 결과)를 그대로 따른다. 수치를 바꾸거나 없는 물건을 지어내지 않는다.
+- 전투는 결과(이김, 물러섬, 숨어서 피함, 쓰러짐)를 바꾸지 말고, 한두 문장으로 긴박하게 그린다.
+- 동료가 만든 장비가 도움이 되었다면, 그 장비와 동료를 한 번 떠올리는 문장을 넣는다.
 - 수치는 문장에 숫자로 쓰지 않는다. 화면에 따로 표시된다.
 - 새로운 고유명사 인물이나 세력을 만들지 않는다.
 - 동료 이름이 주어지면, 은신처로 돌아오는 장면에서 동료를 자연스럽게 떠올려도 된다.
@@ -32,8 +35,7 @@ export const WORLD_BIBLE = `당신은 2인용 생존 텍스트 RPG "남은 길"�
 
 /** 결과 데이터의 사건 태그를 LLM이 이해할 수 있는 말로 풀어 준다 */
 const BEAT_TEXT: Record<string, string> = {
-  close_call: "크게 다칠 뻔한 위기가 있었다",
-  skirmish: "감염자나 짐승과 짧게 부딪쳤다",
+  found_blueprint: "새 장비를 만드는 법이 적힌 설계도를 찾았다",
   found_cache: "누군가 숨겨 둔 물자를 찾았다",
   hungry: "식량이 모자라 배를 곯으며 움직였다",
   hunting: "사냥을 목적으로 나갔다",
@@ -60,6 +62,13 @@ const BEAT_TEXT: Record<string, string> = {
   border_flag: "찢어진 국경 깃발",
 };
 
+const OUTCOME_TEXT: Record<Encounter["outcome"], string> = {
+  won: "싸워서 이겼다",
+  fled: "버티다 물러섰다",
+  avoided: "숨어서 피했다",
+  down: "싸우다 쓰러졌다",
+};
+
 export function describeBeats(beats: string[]): string[] {
   return beats.map((b) => BEAT_TEXT[b] ?? b);
 }
@@ -67,19 +76,25 @@ export function describeBeats(beats: string[]): string[] {
 /** LLM에 보낼 사용자 메시지. 결과 데이터만 담는다 (플레이어 채팅은 넣지 않는다) */
 export function buildNarrationRequest(result: ExpeditionResult, character: Character, partnerName?: string): string {
   const zone = zoneById(result.zoneId);
-  const gear = Object.values(character.equipment).filter((id): id is string => Boolean(id)).map((id) => equipmentById(id).name);
+  const gear = Object.values(character.equipment).filter((g) => g !== undefined).map((g) => `${gearName(g)} (${g.maker === character.name ? "직접 만듦" : `${g.maker} 제작`})`);
   const payload = {
     인물: { 이름: character.name, 직업: JOB_LABEL[character.job], 레벨: character.level, 장비: gear },
     동료: partnerName ?? null,
     지역: { 이름: zone.name, 설명: zone.description, 위험도: zone.risk },
-    원정: { 목적: result.mode === "hunt" ? "사냥" : "탐사", 시간: `${result.durationHours}시간` },
+    원정: { 목적: result.mode === "hunt" ? "사냥" : "탐사", 작전: STANCE_LABEL[result.stance], 시간: `${result.durationHours}시간` },
     결과: {
       얻은_물건: result.loot.map((l) => ITEMS[l.itemId]?.name ?? l.itemId),
       피해_정도: result.damageTaken === 0 ? "없음" : result.damageTaken < 15 ? "가벼움" : result.damageTaken < 35 ? "상당함" : "심각함",
       부상으로_귀환: result.injured,
       굶주림: result.hungry,
       레벨업: result.leveledUpTo !== null,
+      찾은_설계도: result.blueprintFound ? equipmentById(result.blueprintFound).name : null,
     },
+    전투: result.encounters.map((e) => ({
+      상대: e.enemyName,
+      결과: OUTCOME_TEXT[e.outcome],
+      도움이_된_동료의_장비: e.partnerGear,
+    })),
     있었던_일: describeBeats(result.beats),
   };
   return `다음 원정 결과로 탐사 일지를 써 줘.\n\n${JSON.stringify(payload, null, 2)}`;
@@ -153,11 +168,30 @@ const SCENERY: Record<string, string[]> = {
 
 const EVENTS: Record<string, string[]> = {
   hungry: ["챙겨 온 식량이 모자랐다. 허기 때문에 몸이 자꾸 무거워졌다.", "배에서 꼬르륵 소리가 났다. 다음에는 먹을 것을 더 챙겨야 했다."],
-  close_call: ["그림자 하나가 갑자기 덮쳐 왔다. 간신히 몸을 비틀어 피했지만, 팔에 길게 상처가 남았다.", "등 뒤에서 무언가 달려들었다. 넘어지며 겨우 떨쳐냈지만 한동안 손이 떨렸다."],
-  skirmish: ["감염자 하나와 짧게 맞붙었다. 숨을 몰아쉬며 다시 길을 이어 갔다.", "덤불 속에서 튀어나온 짐승을 겨우 쫓아냈다. 긁힌 상처가 따끔거렸다."],
+  found_blueprint: ["서랍 깊숙한 곳에서 접힌 종이 한 장이 나왔다. 펼쳐 보니 {G}{을} 만드는 법이 꼼꼼히 그려져 있었다. {P}에게 보여 줘야 했다.", "누군가 벽에 핀으로 꽂아 둔 도면이 있었다. {G}의 설계도였다. 조심스럽게 접어 품에 넣었다."],
   found_cache: ["무너진 벽 틈에서 누군가 숨겨 둔 꾸러미를 찾아냈다. 천으로 꼼꼼히 싸여 있었다.", "누군가 돌무더기 밑에 비상 물자를 묻어 두었다. 돌아오지 못한 주인의 것이었을 것이다."],
   retreated_injured: ["결국 쓰러졌다. 남은 힘을 짜내 겨우 와이너리 저장고로 기어 돌아왔다.", "다리가 더는 말을 듣지 않았다. 해가 지기 직전에야 겨우 저장고 문에 닿았다."],
 };
+
+const FIGHT_TEXT: Record<Encounter["outcome"], string[]> = {
+  won: ["{E}{과} 맞닥뜨렸다. 짧고 거친 싸움 끝에 {E}{은} 쓰러졌다.", "{E}{이} 길을 막아섰다. 물러설 곳은 없었고, 결국 먼저 쓰러진 것은 {E} 쪽이었다."],
+  fled: ["{E}{과} 부딪쳤다. 더 버티는 건 무리였다. 뒤돌아보지 않고 달렸다.", "{E}에게 밀려 결국 물러섰다. 숨이 턱까지 차올랐다."],
+  avoided: ["{E}{이} 바로 곁을 지나갔다. 숨을 참고 그림자 속에서 기다렸다. 들키지 않았다.", "멀리서 {E}의 기척이 느껴졌다. 몸을 낮추고 길을 돌아갔다."],
+  down: ["{E}{과} 싸우다 끝내 무릎이 꺾였다."],
+};
+const PARTNER_GEAR = [
+  "{P}{이} 만들어 준 {PG}{이} 아니었으면 위험했다.",
+  "{PG}에 새겨진 {P}의 이름이 그날따라 든든했다.",
+];
+
+function fightSentence(enc: Encounter, pick: (arr: string[]) => string): string {
+  const E = enc.enemyName;
+  return pick(FIGHT_TEXT[enc.outcome])
+    .replaceAll("{E}{과}", josa(E, "과/와"))
+    .replaceAll("{E}{은}", josa(E, "은/는"))
+    .replaceAll("{E}{이}", josa(E, "이/가"))
+    .replaceAll("{E}", E);
+}
 
 const RETURNS_WITH_PARTNER = [
   "저장고 문을 두드리자 안에서 {P}의 목소리가 들려왔다.",
@@ -201,11 +235,24 @@ export function templateNarration(result: ExpeditionResult, character: Character
   const p2: string[] = [];
   for (const beat of result.beats) if (SCENERY[beat]) p2.push(pick(SCENERY[beat]));
   if (result.hungry) p2.push(pick(EVENTS.hungry));
-  if (result.beats.includes("close_call")) p2.push(pick(EVENTS.close_call));
-  else if (result.beats.includes("skirmish")) p2.push(pick(EVENTS.skirmish));
+
+  // 전투는 가장 중요한 두 개만 서술한다 (쓰러짐 > 이김 > 물러섬 > 숨음)
+  const order: Encounter["outcome"][] = ["down", "won", "fled", "avoided"];
+  const fights = [...result.encounters].sort((a, b) => order.indexOf(a.outcome) - order.indexOf(b.outcome)).slice(0, 2);
+  const pFight = fights.map((e) => fightSentence(e, pick));
+  const helped = result.encounters.find((e) => e.partnerGear);
+  if (helped && partnerName) {
+    pFight.push(pick(PARTNER_GEAR).replaceAll("{P}{이}", josa(partnerName, "이/가")).replaceAll("{P}", partnerName)
+      .replaceAll("{PG}{이}", josa(helped.partnerGear!, "이/가")).replaceAll("{PG}", helped.partnerGear!));
+  }
 
   const p3: string[] = [];
   if (result.beats.includes("found_cache")) p3.push(pick(EVENTS.found_cache));
+  if (result.blueprintFound) {
+    const g = equipmentById(result.blueprintFound).name;
+    p3.push(pick(EVENTS.found_blueprint).replaceAll("{G}{을}", josa(g, "을/를")).replaceAll("{G}", g)
+      .replaceAll("{P}에게 보여 줘야 했다.", partnerName ? `${partnerName}에게 보여 줘야 했다.` : "작업대에 올려 둘 생각이었다."));
+  }
   const loot = lootSentence(result);
   if (loot) p3.push(loot);
 
@@ -215,7 +262,7 @@ export function templateNarration(result: ExpeditionResult, character: Character
   else p4.push(pick(partnerName ? RETURNS_WITH_PARTNER : RETURNS_ALONE));
   if (result.leveledUpTo !== null) p4.push(pick(LEVEL_UP));
 
-  return [p1, p2, p3, p4]
+  return [p1, p2, pFight, p3, p4]
     .filter((p) => p.length > 0)
     .map((p) => fill(p.join(" ")))
     .join("\n\n");

@@ -1,4 +1,4 @@
-import { isInjured, JOB_LABEL, xpToNext, type Character } from "@game";
+import { gearName, isBroken, isInjured, JOB_LABEL, xpToNext, type Character } from "@game";
 import { formatRemaining } from "./format";
 
 export function StatusBar({ character, now }: { character: Character; now: number }) {
@@ -25,6 +25,13 @@ export function StatusBar({ character, now }: { character: Character; now: numbe
         <span>민첩 {character.stats.agility}</span>
         <span>감각 {character.stats.senses}</span>
       </div>
+      {Object.values(character.equipment).length > 0 && (
+        <div className="chips status-gear">
+          {Object.values(character.equipment).map((g) => g && (
+            <span key={g.uid} className={`chip ${isBroken(g) ? "chip-broken" : ""}`}>{gearName(g)}{isBroken(g) ? " (망가짐)" : ""}</span>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

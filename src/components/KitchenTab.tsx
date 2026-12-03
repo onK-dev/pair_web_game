@@ -29,7 +29,7 @@ export function KitchenTab({ game, flash }: { game: DemoGame; flash: (msg: strin
         <h3>무엇을 만들까</h3>
         <p className="muted small">
           공용 저장고에 재료가 있으면 알아서 골라 넣는다.
-          {character.job === "medic" ? " 의무병은 한 번에 2인분을 만든다." : " 의무병이 만들면 2인분이 나온다."}
+          {character.job === "medic" ? " 전투용 버프 요리는 의무병만 만들 수 있다." : " 전투용 버프 요리는 의무병이 만든다. 재료를 모아 두자."}
         </p>
         <ul className="recipes">
           {plans.map(({ recipe, plan }) => (

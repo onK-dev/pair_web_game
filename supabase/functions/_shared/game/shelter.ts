@@ -1,14 +1,14 @@
 // 은신처: 공용 저장고, 시설 건설과 생산, 장비 제작.
 // 정비공이 모아 온 재료가 여기서 두 사람 모두의 이익으로 바뀐다.
 
-import { equipmentById, facilityById, FACILITIES, ITEMS } from "./content.ts";
+import { facilityById, FACILITIES, ITEMS, STARTING_BLUEPRINTS } from "./content.ts";
 import { addItems, hasItems, removeItems } from "./inventory.ts";
 import { josa } from "./josa.ts";
 import { HOUR_MS, REST_XP_CAP, REST_XP_PER_HOUR } from "./progression.ts";
-import type { Character, FacilityId, Inventory, Job, LootLine, Shelter } from "./types.ts";
+import type { FacilityId, Inventory, Job, LootLine, Shelter } from "./types.ts";
 
 export function emptyShelter(stash: Inventory = {}): Shelter {
-  return { stash, facilities: {} };
+  return { stash, facilities: {}, blueprints: [...STARTING_BLUEPRINTS], workbench: null, rack: [] };
 }
 
 export function costToIds(cost: Record<string, number>): string[] {
@@ -64,6 +64,7 @@ export function buildFacility(job: Job, shelter: Shelter, id: FacilityId, now: n
   return {
     ok: true,
     shelter: {
+      ...shelter,
       stash: removeItems(shelter.stash, ids),
       facilities: { ...shelter.facilities, [id]: { builtAt: now, lastCollectedAt: now } },
     },
@@ -88,27 +89,7 @@ export function collectProduction(shelter: Shelter, now: number): { shelter: She
     // 상한에 걸려도 시계는 앞으로 돌린다 (쌓아 두기 방지)
     facilities[def.id] = { ...state, lastCollectedAt: state.lastCollectedAt + ticks * step };
   }
-  return { shelter: { stash: addItems(shelter.stash, produced), facilities }, produced };
-}
-
-export type CraftOutcome =
-  | { ok: true; shelter: Shelter; character: Character; message: string }
-  | { ok: false; reason: string };
-
-/** 정비공이 작업대에서 장비를 만들어 대상(자신이나 동료)에게 착용시킨다 */
-export function craftEquipment(job: Job, shelter: Shelter, equipmentId: string, target: Character): CraftOutcome {
-  if (job !== "mechanic") return { ok: false, reason: "장비는 정비공만 만들 수 있다." };
-  if (!hasFacility(shelter, "workbench")) return { ok: false, reason: "작업대가 있어야 한다." };
-  const def = equipmentById(equipmentId);
-  const ids = costToIds(def.cost);
-  if (!hasItems(shelter.stash, ids)) return { ok: false, reason: "저장고에 재료가 부족하다." };
-  if (target.equipment[def.slot] === def.id) return { ok: false, reason: `${josa(target.name, "은/는")} 이미 ${josa(def.name, "을/를")} 갖고 있다.` };
-  return {
-    ok: true,
-    shelter: { ...shelter, stash: removeItems(shelter.stash, ids) },
-    character: { ...target, equipment: { ...target.equipment, [def.slot]: def.id } },
-    message: `${target.name}에게 ${josa(def.name, "을/를")} 만들어 주었다.`,
-  };
+  return { shelter: { ...shelter, stash: addItems(shelter.stash, produced), facilities }, produced };
 }
 
 export function describeCost(cost: Record<string, number>): string {

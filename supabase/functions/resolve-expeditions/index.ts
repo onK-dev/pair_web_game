@@ -15,7 +15,6 @@ import {
   ITEMS,
   josa,
   resolveExpedition,
-  shelterBonuses,
   templateNarration,
   WORLD_BIBLE,
   type Character,
@@ -24,6 +23,7 @@ import {
   type ExpeditionResult,
   type ExpeditionMode,
   type Shelter,
+  type Stance,
 } from "../_shared/game/index.ts";
 
 const BATCH = 20;
@@ -42,6 +42,7 @@ interface ExpeditionRow {
   character_id: string;
   zone_id: string;
   mode: ExpeditionMode;
+  stance: Stance;
   duration_hours: DurationHours;
   rations: string[];
   started_at: string;
@@ -54,6 +55,7 @@ function toExpedition(row: ExpeditionRow): Expedition {
     characterId: row.character_id,
     zoneId: row.zone_id,
     mode: row.mode,
+    stance: row.stance,
     durationHours: row.duration_hours,
     rations: row.rations,
     startedAt: Date.parse(row.started_at),
@@ -125,7 +127,7 @@ async function settleOne(row: ExpeditionRow): Promise<"done" | "skipped"> {
 
     // 시설 생산물을 먼저 거두고, 그 시설 효과(침대, 의무실)로 원정을 정산한다
     const harvested = collectProduction(party.shelter as Shelter, Date.now()).shelter;
-    const outcome = resolveExpedition(expedition, character, harvested.stash, shelterBonuses(harvested));
+    const outcome = resolveExpedition(expedition, character, harvested);
     narration ??= await narrate(outcome.result, outcome.character, partnerName);
 
     const lootText = outcome.result.loot.map((l) => `${ITEMS[l.itemId]?.name ?? l.itemId} ${l.qty}`).join(", ");
@@ -138,7 +140,7 @@ async function settleOne(row: ExpeditionRow): Promise<"done" | "skipped"> {
       p_party_id: row.party_id,
       p_character_id: row.character_id,
       p_character_state: outcome.character,
-      p_shelter: { ...harvested, stash: outcome.stash },
+      p_shelter: outcome.shelter,
       p_shelter_version: party.shelter_version,
       p_result: outcome.result,
       p_narration: narration.text,
@@ -149,6 +151,7 @@ async function settleOne(row: ExpeditionRow): Promise<"done" | "skipped"> {
     if (!settleError.message.includes("shelter_conflict") || attempt === SHELTER_RETRIES - 1) throw settleError;
   }
 
+  // TODO(다음 단계): 작업대 제작 완료(finishCraft)도 여기서 정산하기
   // TODO(다음 단계): 이 캐릭터 주인의 push_subscriptions로 "원정대가 돌아왔습니다" 웹 푸시 보내기
   return "done";
 }
@@ -159,7 +162,7 @@ Deno.serve(async (req) => {
   }
   const { data: due, error } = await supabase
     .from("expeditions")
-    .select("id, party_id, character_id, zone_id, mode, duration_hours, rations, started_at, ends_at")
+    .select("id, party_id, character_id, zone_id, mode, stance, duration_hours, rations, started_at, ends_at")
     .eq("status", "active")
     .lte("ends_at", new Date().toISOString())
     .order("ends_at")

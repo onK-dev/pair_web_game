@@ -143,3 +143,29 @@ p { margin: 6px 0; line-height: 1.6; }
 .chip-material { border-style: dashed; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .btn-small.btn-primary { width: auto; flex-shrink: 0; white-space: nowrap; }
+
+/* 전투 기록 */
+.combat { margin: 10px 0 4px; border-top: 1px solid var(--line); padding-top: 8px; }
+.combat summary { cursor: pointer; font-size: 13px; font-weight: 700; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.combat-lines { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.55; }
+.combat-lines + .combat-lines { border-top: 1px dashed var(--line); padding-top: 6px; }
+.cl-attack { color: var(--accent); }
+.cl-block { color: var(--good); }
+.cl-dodge, .cl-sneak { color: var(--good); }
+.cl-hurt, .cl-down, .cl-broken { color: var(--danger); }
+.cl-eat, .cl-drop { color: var(--muted, #b8a99a); }
+.cl-win { font-weight: 700; }
+.chip-blueprint { border-color: var(--accent); color: var(--accent); }
+.chip-broken { border-color: var(--danger); color: var(--danger); }
+.status-gear { margin-top: 8px; }
+
+/* 작업대 */
+.card h4 { margin: 14px 0 6px; font-size: 13px; color: var(--accent); }
+.job { padding: 8px 10px; border: 1px solid var(--accent); border-radius: 8px; }
+.gear-block { padding: 6px 0; border-top: 1px solid var(--line); }
+.gear-row { padding: 4px 0 6px 8px; }
+.gear-head { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.gear-actions { margin-top: 6px; flex-wrap: wrap; }
+.facility.gift { background: rgba(217, 160, 91, 0.08); border-radius: 8px; padding-left: 8px; padding-right: 8px; }
+.facility.unknown { opacity: 0.6; }
+.note .narration p { font-style: italic; }

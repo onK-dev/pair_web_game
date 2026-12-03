@@ -5,7 +5,7 @@ import { StatusBar } from "./components/StatusBar";
 import { ShelterTab } from "./components/ShelterTab";
 import { ExpeditionTab } from "./components/ExpeditionTab";
 import { KitchenTab } from "./components/KitchenTab";
-import { ReportCard } from "./components/ReportCard";
+import { NoteCard, ReportCard } from "./components/ReportCard";
 
 type Tab = "shelter" | "expedition" | "kitchen" | "journal";
 
@@ -39,7 +39,11 @@ export default function App() {
     }
   }, [game.reports, game.state.characters, flash]);
 
-  const myReports = game.reports.filter((r) => r.characterId === game.me);
+  // 내 원정 보고서와, 내가 만들었거나 받은 작업 일지를 시간순으로 섞는다
+  const journal = [
+    ...game.reports.filter((r) => r.characterId === game.me).map((r) => ({ at: r.createdAt, key: r.id, el: <ReportCard key={r.id} report={r} /> })),
+    ...game.notes.filter((n) => n.makerId === game.me || n.targetId === game.me).map((n) => ({ at: n.at, key: n.id, el: <NoteCard key={n.id} note={n} /> })),
+  ].sort((a, b) => b.at - a.at);
 
   return (
     <div className="app">
@@ -58,10 +62,8 @@ export default function App() {
         {tab === "kitchen" && <KitchenTab game={game} flash={flash} />}
         {tab === "journal" && (
           <div className="stack">
-            {myReports.length === 0 && <p className="muted center">아직 기록된 원정이 없다.</p>}
-            {myReports.map((r) => (
-              <ReportCard key={r.id} report={r} />
-            ))}
+            {journal.length === 0 && <p className="muted center">아직 기록된 일이 없다.</p>}
+            {journal.map((j) => j.el)}
           </div>
         )}
       </main>

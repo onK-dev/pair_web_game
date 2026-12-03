@@ -1,6 +1,14 @@
+import type { ReactNode } from "react";
 import {
   canBuild,
+  CRAFT_HOURS,
+  describeCost,
+  equipmentById,
   EQUIPMENT,
+  gearName,
+  isBroken,
+  maxDurabilityOf,
+  planCraft,
   FACILITIES,
   HOUR_MS,
   isInjured,
@@ -11,6 +19,7 @@ import {
   SLOT_LABEL,
   zoneById,
   type Character,
+  type EquipSlot,
   type Expedition,
   type FacilityDef,
   type Inventory,
@@ -182,64 +191,179 @@ function FacilityRow({ def, built, stash, now, mine, onBuild }: {
   );
 }
 
-function Workbench({ game, onResult }: { game: DemoGame; onResult: (r: { ok: true; message?: string } | { ok: false; reason: string }) => void }) {
-  const { character, partnerCharacter, shelter, stash, me, partner } = game;
+type Result = { ok: true; message?: string } | { ok: false; reason: string };
+
+function Workbench({ game, onResult }: { game: DemoGame; onResult: (r: Result) => void }) {
+  const { character, partnerCharacter, shelter, stash, me, partner, now } = game;
   const hasBench = shelter.facilities.workbench !== undefined;
   const isMechanic = character.job === "mechanic";
+  const job = shelter.workbench;
+  const people: [PlayerId, Character][] = [[me, character], [partner, partnerCharacter]];
+  const ctxFor = (target: PlayerId) => ({ makerAway: game.isAway(me), targetAway: game.isAway(target) });
+  const nameOf = (id: string) => (id === me ? `${character.name}(나)` : partnerCharacter.name);
+
+  if (!hasBench) {
+    return (
+      <section className="card">
+        <h3>작업대</h3>
+        {people.map(([pid, c]) => <GearList key={pid} c={c} label={nameOf(pid)} />)}
+        <p className="muted small">작업대를 지으면 정비공이 시간을 들여 두 사람의 장비를 만들고, 고치고, 강화할 수 있다.</p>
+      </section>
+    );
+  }
+
+  const myRack = shelter.rack.filter((r) => r.forId === me);
+  const otherRack = shelter.rack.filter((r) => r.forId !== me);
 
   return (
     <section className="card">
       <h3>작업대</h3>
-      <GearLine c={character} label={`${character.name}(나)`} />
-      <GearLine c={partnerCharacter} label={partnerCharacter.name} />
-      {!hasBench && <p className="muted small">작업대를 지으면 정비공이 두 사람의 장비를 만들 수 있다.</p>}
-      {hasBench && !isMechanic && (
-        <p className="muted small">장비는 정비공이 만든다. 필요한 재료를 선반에 모아 두면 {josa(partnerCharacter.name, "이/가")} 만들어 줄 수 있다.</p>
+      {job ? (
+        <div className="job">
+          <div>
+            <strong>{job.makerName}</strong>
+            {` · ${nameOf(job.targetId)} 몫 ${equipmentById(job.defId).name} ${KIND_LABEL[job.kind]} 중`}
+          </div>
+          <div className="muted small">{formatRemaining(job.endsAt - now)} 뒤 완성</div>
+          <div className="meter-track thin">
+            <div className="meter-fill meter-xp" style={{ width: `${Math.min(100, Math.round(((now - job.startedAt) / (job.endsAt - job.startedAt)) * 100))}%` }} />
+          </div>
+        </div>
+      ) : (
+        <p className="muted small">{isMechanic ? "작업대가 비어 있다. 무엇을 만들까?" : `작업대는 비어 있다. 재료를 모아 두면 ${josa(partnerCharacter.name, "이/가")} 만들 수 있다.`}</p>
       )}
-      {hasBench && (
-        <ul className="facilities">
-          {EQUIPMENT.map((eq) => {
-            const ready = missingFor(stash, eq.cost).length === 0;
-            const target = (p: PlayerId, c: Character, label: string) => (
-              <button
-                className="btn btn-small btn-primary"
-                disabled={!isMechanic || !ready || c.equipment[eq.slot] === eq.id}
-                onClick={() => onResult(game.actions.craft(eq.id, p))}
-              >
-                {c.equipment[eq.slot] === eq.id ? `${label} 착용 중` : `${label}에게`}
-              </button>
-            );
-            return (
-              <li key={eq.id} className="facility">
+
+      {(myRack.length > 0 || otherRack.length > 0) && (
+        <>
+          <h4>보관대</h4>
+          <ul className="facilities">
+            {myRack.map(({ gear }) => (
+              <li key={gear.uid} className="facility gift">
                 <div>
-                  <strong>{eq.name}</strong> <span className="badge">{SLOT_LABEL[eq.slot]}</span>
-                  <div className="muted small">{eq.description}</div>
-                  <CostLine cost={eq.cost} stash={stash} />
-                </div>
-                {isMechanic && (
-                  <div className="item-actions">
-                    {target(me, character, "나")}
-                    {target(partner, partnerCharacter, partnerCharacter.name)}
+                  <strong>{gearName(gear)}</strong>
+                  <div className="muted small">
+                    {gear.maker !== character.name ? `${josa(gear.maker, "이/가")} 만들어 두었다` : "직접 만들었다"} · 내구 {gear.durability}/{maxDurabilityOf(gear)}
                   </div>
+                </div>
+                <div className="item-actions">
+                  <button className="btn btn-small btn-primary" onClick={() => onResult(game.actions.equip(gear.uid))}>입기</button>
+                  <button className="btn btn-small" onClick={() => { if (confirm(`${gearName(gear)}을(를) 분해할까요?`)) onResult(game.actions.salvage(gear.uid)); }}>분해</button>
+                </div>
+              </li>
+            ))}
+            {otherRack.map(({ gear }) => (
+              <li key={gear.uid} className="facility">
+                <div>
+                  <strong>{gearName(gear)}</strong>
+                  <div className="muted small">{josa(partnerCharacter.name, "을/를")} 기다리는 중</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <h4>지금 입고 있는 것</h4>
+      {people.map(([pid, c]) => (
+        <GearList
+          key={pid}
+          c={c}
+          label={nameOf(pid)}
+          actions={isMechanic ? (slot) => {
+            const repair = planCraft(character.job, shelter, { kind: "repair", slot, targetId: pid }, c, ctxFor(pid));
+            const upgrade = planCraft(character.job, shelter, { kind: "upgrade", slot, targetId: pid }, c, ctxFor(pid));
+            return (
+              <>
+                {repair.ok && (
+                  <button className="btn btn-small" disabled={missingFor(stash, repair.cost).length > 0}
+                    onClick={() => onResult(game.actions.craft({ kind: "repair", slot, targetId: pid }))}>
+                    수리 {repair.hours}시간 · {describeCost(repair.cost)}
+                  </button>
                 )}
+                {upgrade.ok && (
+                  <button className="btn btn-small" disabled={missingFor(stash, upgrade.cost).length > 0}
+                    onClick={() => onResult(game.actions.craft({ kind: "upgrade", slot, targetId: pid }))}>
+                    강화 {upgrade.hours}시간 · {describeCost(upgrade.cost)}
+                  </button>
+                )}
+              </>
+            );
+          } : undefined}
+        />
+      ))}
+
+      <h4>설계도</h4>
+      <ul className="facilities">
+        {EQUIPMENT.map((eq) => {
+          const known = shelter.blueprints.includes(eq.id);
+          if (!known) {
+            return (
+              <li key={eq.id} className="facility unknown">
+                <div>
+                  <strong>??? ({SLOT_LABEL[eq.slot]})</strong>
+                  <div className="muted small">{eq.blueprintZone ? `${zoneById(eq.blueprintZone).name} 어딘가에 설계도가 있다는 소문이 있다.` : ""}</div>
+                </div>
               </li>
             );
-          })}
-        </ul>
-      )}
+          }
+          const ready = missingFor(stash, eq.cost).length === 0;
+          const free = isMechanic && !job && !game.isAway(me);
+          return (
+            <li key={eq.id} className="facility">
+              <div>
+                <strong>{eq.name}</strong> <span className="badge">{SLOT_LABEL[eq.slot]}</span>
+                <div className="muted small">{eq.description} · {CRAFT_HOURS.craft}시간</div>
+                <CostLine cost={eq.cost} stash={stash} />
+              </div>
+              {isMechanic && (
+                <div className="item-actions">
+                  {people.map(([pid, c]) => (
+                    <button key={pid} className="btn btn-small btn-primary" disabled={!free || !ready}
+                      onClick={() => onResult(game.actions.craft({ kind: "craft", defId: eq.id, targetId: pid }))}>
+                      {pid === me ? "나에게" : `${c.name}에게`}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
 
-function GearLine({ c, label }: { c: Character; label: string }) {
-  const worn = (Object.keys(SLOT_LABEL) as (keyof typeof SLOT_LABEL)[])
-    .map((slot) => c.equipment[slot])
-    .filter((id): id is string => Boolean(id))
-    .map((id) => EQUIPMENT.find((e) => e.id === id)?.name ?? id);
+const KIND_LABEL = { craft: "제작", repair: "수리", upgrade: "강화" } as const;
+const SLOTS: EquipSlot[] = ["weapon", "armor", "bag", "tool"];
+
+function GearList({ c, label, actions }: { c: Character; label: string; actions?: (slot: EquipSlot) => ReactNode }) {
+  const worn = SLOTS.filter((slot) => c.equipment[slot]);
   return (
-    <div className="exp-line">
-      <span>{label}</span>
-      <span className="muted">{worn.length > 0 ? worn.join(", ") : "맨몸"}</span>
+    <div className="gear-block">
+      <div className="exp-line">
+        <span>{label}</span>
+        {worn.length === 0 && <span className="muted">맨몸</span>}
+      </div>
+      {worn.map((slot) => {
+        const g = c.equipment[slot]!;
+        const max = maxDurabilityOf(g);
+        const pct = Math.round((g.durability / max) * 100);
+        return (
+          <div key={slot} className="gear-row">
+            <div className="gear-head">
+              <span>
+                <span className="badge">{SLOT_LABEL[slot]}</span> {gearName(g)}
+                <span className="muted small"> · {g.maker === c.name ? "직접 만듦" : `${g.maker} 제작`}</span>
+              </span>
+              <span className={`small ${isBroken(g) ? "warn" : "muted"}`}>{isBroken(g) ? "망가짐" : `${g.durability}/${max}`}</span>
+            </div>
+            <div className="meter-track thin">
+              <div className={`meter-fill ${pct < 30 ? "meter-danger" : "meter-hp"}`} style={{ width: `${pct}%` }} />
+            </div>
+            {actions && <div className="row gear-actions">{actions(slot)}</div>}
+          </div>
+        );
+      })}
     </div>
   );
 }
