@@ -1,6 +1,11 @@
 // 은신처 그림 불러오기. sprites/는 직접 그린 것(scripts/draw-sprites.py), people/는 그림팩 수정본.
 // people/는 재배포 금지라 저장소가 공개일 때는 비워 둔다. 없으면 사람만 안 그려진다.
 const files = import.meta.glob<string>("./{sprites,people}/*.png", { eager: true, query: "?url", import: "default" });
+const zones = import.meta.glob<string>("./zones/*.png", { eager: true, query: "?url", import: "default" });
+
+/** 원정 지역 그림(176x80). 팩 조합이라 커밋하지 않는다. 없으면 undefined */
+export const zoneUrl = (id: string): string | undefined => zones[`./zones/${id}.png`];
+
 const images = new Map<string, HTMLImageElement>();
 
 export const spriteUrl = (name: string): string | undefined => files[`./sprites/${name}.png`] ?? files[`./people/${name}.png`];

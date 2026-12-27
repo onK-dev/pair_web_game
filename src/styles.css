@@ -202,3 +202,5 @@ p { margin: 6px 0; line-height: 1.6; }
 .focus-stop { margin-top: 14px; }
 .decor-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .decor-row .btn { flex: none; }
+
+.zone-art { display: block; width: 100%; height: auto; border-radius: 8px; margin-bottom: 8px; image-rendering: pixelated; }

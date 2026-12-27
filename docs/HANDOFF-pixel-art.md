@@ -6,8 +6,10 @@
 - `src/pixel/sprites/`: 기준 팩의 색상표(53색)와 외곽선(#2c1d35)에 맞춰 **새로 그린** 방, 시설 6종, 장식 7종, 깔개. `python3 scripts/draw-sprites.py`로 다시 만든다(Pillow 필요)
 - `src/pixel/people/`: 팩 캐릭터의 색을 바꾼 `medic.png`, `mechanic.png`(13x16, 6프레임). **재배포 금지라 .gitignore로 막아 두었다.** 없으면 사람만 안 보인다
 
+- `src/pixel/zones/`: 원정 지역 5곳(176x80, 파일 이름은 지역 id). 두 팩을 조합했으므로 people과 같이 **커밋 금지**. 없으면 원정 탭이 글만 나온다
+
 ## 다음 작업 1순위: 사용자 확인 뒤 도트 다듬기
-사용자가 새 그림을 보고 고칠 부분을 말하면 그것부터 고친다. 저장소를 비공개로 바꿨는지 확인한 뒤 `.gitignore`에서 people 줄을 지우고 커밋한다.
+사용자가 새 그림을 보고 고칠 부분을 말하면 그것부터 고친다. 저장소를 비공개로 바꿨는지 확인한 뒤 `.gitignore`에서 people과 zones 줄을 지우고 커밋한다.
 
 **기준 팩(사용자 결정):** TheLazyStone, Post-Apocalypse Pixel Art
 https://thelazystone.itch.io/post-apocalypse-pixel-art-asset-pack (v1.1.2, 2.4MB)

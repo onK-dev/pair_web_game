@@ -19,6 +19,7 @@ import {
 import type { DemoGame } from "../demo/useDemoGame";
 import { formatRemaining, itemName } from "./format";
 import { LiveLog } from "./LiveLog";
+import { zoneUrl } from "../pixel/sprites";
 
 const RISK_LABEL = { 1: "낮음", 2: "보통", 3: "높음" } as const;
 
@@ -39,6 +40,7 @@ export function ExpeditionTab({ game, flash }: { game: DemoGame; flash: (msg: st
     return (
       <div className="stack">
         <section className="card">
+          <ZoneArt id={activeExpedition.zoneId} />
           <h2>원정 중</h2>
           <p>
             {zoneById(activeExpedition.zoneId).name}에서 {activeExpedition.mode === "hunt" ? "사냥" : "탐사"} 중이다.
@@ -93,6 +95,7 @@ export function ExpeditionTab({ game, flash }: { game: DemoGame; flash: (msg: st
         <div className="zone-list">
           {ZONES.map((z) => (
             <button key={z.id} className={`zone ${z.id === zoneId ? "selected" : ""}`} onClick={() => setZoneId(z.id)}>
+              <ZoneArt id={z.id} />
               <div className="zone-head">
                 <strong>{z.name}</strong>
                 <span className={`risk risk-${z.risk}`}>위험 {RISK_LABEL[z.risk]}</span>
@@ -168,6 +171,12 @@ export function ExpeditionTab({ game, flash }: { game: DemoGame; flash: (msg: st
       </button>
     </div>
   );
+}
+
+/** 지역 그림. 이름과 설명이 옆에 있으므로 장식으로 취급한다 */
+function ZoneArt({ id }: { id: string }) {
+  const url = zoneUrl(id);
+  return url ? <img className="zone-art" src={url} alt="" width={176} height={80} /> : null;
 }
 
 const BUFF_TEXT = { attack: "공격", defense: "방어", dodge: "회피", lootBonus: "획득량" } as const;
