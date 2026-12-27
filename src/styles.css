@@ -192,3 +192,14 @@ p { margin: 6px 0; line-height: 1.6; }
 .live-log .cl-block .ll-text, .live-log .cl-dodge .ll-text, .live-log .cl-sneak .ll-text { color: var(--good); }
 .live-log .cl-win .ll-text { font-weight: 700; }
 .ll-omen .ll-text { color: #d9b58a; }
+
+/* 집중과 도트 은신처 */
+.room { position: relative; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.room canvas { display: block; width: 100%; image-rendering: pixelated; }
+.slot { position: absolute; width: 44px; height: 44px; border: 2px dashed var(--accent); border-radius: 8px; background: rgba(28, 23, 20, 0.7); color: var(--accent); font-weight: 700; cursor: pointer; transform: translate(-15%, -10%); }
+.slot:last-of-type { transform: translate(-55%, -10%); }
+.focus-clock { font-size: 56px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--accent); }
+.focus-row { justify-content: center; }
+.focus-stop { margin-top: 14px; }
+.decor-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.decor-row .btn { flex: none; }

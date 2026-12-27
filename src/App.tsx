@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { josa } from "@game";
+import { decorById, josa } from "@game";
 import { useDemoGame } from "./demo/useDemoGame";
 import { StatusBar } from "./components/StatusBar";
 import { ShelterTab } from "./components/ShelterTab";
 import { ExpeditionTab } from "./components/ExpeditionTab";
+import { FocusTab } from "./components/FocusTab";
+import { PixelRoom } from "./components/PixelRoom";
 import { KitchenTab } from "./components/KitchenTab";
 import { NoteCard, ReportCard } from "./components/ReportCard";
 
-type Tab = "shelter" | "expedition" | "kitchen" | "journal";
+type Tab = "shelter" | "expedition" | "kitchen" | "focus" | "journal";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "shelter", label: "은신처" },
+  { id: "focus", label: "집중" },
   { id: "expedition", label: "원정" },
   { id: "kitchen", label: "부엌" },
   { id: "journal", label: "일지" },
@@ -20,6 +23,7 @@ export default function App() {
   const game = useDemoGame();
   const [tab, setTab] = useState<Tab>("shelter");
   const [toast, setToast] = useState<string | null>(null);
+  const [picking, setPicking] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
 
   const flash = useCallback((msg: string) => {
@@ -39,6 +43,14 @@ export default function App() {
     }
   }, [game.reports, game.state.characters, flash]);
 
+  // 집중이 끝나면 알려 준다
+  const wasFocusing = useRef<number | null>(null);
+  useEffect(() => {
+    const active = game.focus.active;
+    if (!active && wasFocusing.current !== null && wasFocusing.current <= game.now) flash("집중을 마쳤다. 잠깐 쉬자.");
+    wasFocusing.current = active?.endsAt ?? null;
+  }, [game.focus.active, game.me]);
+
   // 내 원정 보고서와, 내가 만들었거나 받은 작업 일지를 시간순으로 섞는다
   const journal = [
     ...game.reports.filter((r) => r.characterId === game.me).map((r) => ({ at: r.createdAt, key: r.id, el: <ReportCard key={r.id} report={r} /> })),
@@ -57,7 +69,20 @@ export default function App() {
       <StatusBar character={game.character} now={game.now} />
 
       <main>
-        {tab === "shelter" && <ShelterTab game={game} flash={flash} />}
+        {tab === "shelter" && (
+          <div className="stack">
+            {picking && <div className="row"><span>{josa(decorById(picking).name, "을/를")} 놓을 자리를 고르세요.</span><button className="btn btn-small" onClick={() => setPicking(null)}>취소</button></div>}
+            <PixelRoom
+              shelter={game.shelter} decor={game.decor}
+              home={(["p1", "p2"] as const).filter((p) => !game.isAway(p)).map((p) => game.state.characters[p].job)}
+              night={(() => { const h = new Date(game.now).getHours(); return h >= 19 || h < 6; })()}
+              picking={picking ? decorById(picking).slot : null}
+              onSlot={(slot) => { if (picking) game.actions.placeDecor(slot, picking); setPicking(null); }}
+            />
+            <ShelterTab game={game} flash={flash} />
+          </div>
+        )}
+        {tab === "focus" && <FocusTab game={game} flash={flash} onPlace={(id) => { setPicking(id); setTab("shelter"); window.scrollTo(0, 0); }} />}
         {tab === "expedition" && <ExpeditionTab game={game} flash={flash} />}
         {tab === "kitchen" && <KitchenTab game={game} flash={flash} />}
         {tab === "journal" && (

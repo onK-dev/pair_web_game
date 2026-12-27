@@ -13,6 +13,8 @@
 | 실시간 현장 기록: 출발 때 결과를 정하고 완급 있게 공개 (평소 4~6분, 전투 직전 1~2분 전조, 전투 뒤 여운) | 완료 (데모) |
 | 작업대: 시간이 걸리는 제작·수리·강화, 설계도 7종(5종은 원정에서 발견), 각인과 작업 일지, 보관대 | 완료 (게임 규칙 단위 테스트 37개 통과) |
 | 화면 (은신처, 원정, 부엌, 일지) | 완료, **데모 모드**로 동작 (서버 없이 한 기기에 저장) |
+| 집중(뽀모도로): 공부·일·운동 25/50분, 양초·경험치·체력 보상, 분야별 단계 | 완료 (데모) |
+| 도트 은신처: 시설·장식·사람·밤 불빛, 양초로 장식 7종 배치 | 완료 (데모) |
 | PWA (홈 화면 설치, 아이콘, 오프라인 캐시) | 완료 |
 | DB 구조 (`supabase/migrations`) | 초안, 실제 프로젝트에 아직 적용 전 |
 | 원정 정산과 Claude 서술 서버 함수 (`supabase/functions/resolve-expeditions`) | 초안, 타입 검사만 통과, 실제 실행 전 |
@@ -44,11 +46,14 @@ supabase/functions/_shared/game/   게임 규칙 (브라우저와 서버가 함�
   shelter.ts       공용 저장고, 시설 건설과 생산
   crafting.ts      작업대: 장비 제작·수리·강화, 보관대, 작업 일지
   timeline.ts      실시간 현장 기록 (결과를 시간 순서의 글 줄로 펼침)
+  focus.ts         집중 타이머와 보상 (원정 중에 끝나면 귀환 뒤 반영)
+  decor.ts         은신처 장식 목록과 놓는 자리
   progression.ts   경험치, 레벨, 휴식 보너스
   narration.ts     LLM에 넘길 세계관 규칙과 결과 데이터, 대체용 템플릿 서술
 supabase/functions/resolve-expeditions/   끝난 원정 정산 + Claude 탐사 일지 (5분마다 예약 실행)
 supabase/migrations/                      DB 테이블과 읽기 권한
 src/                                      화면 (React + Vite PWA)
+  pixel/sprites.ts                        도트 그림 (코드로 그린 사각형 목록)
   demo/useDemoGame.ts                     데모 모드 저장소 (localStorage)
 tests/                                    게임 규칙 테스트
 ```

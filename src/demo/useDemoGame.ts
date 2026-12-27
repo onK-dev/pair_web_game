@@ -5,6 +5,20 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   addItems,
   buildFacility,
+  buyDecor,
+  claimFocus,
+  emptyDecor,
+  emptyFocus,
+  finishFocus,
+  FOCUS_KINDS,
+  placeDecor,
+  removeDecor,
+  startFocus,
+  stopFocus,
+  type DecorState,
+  type FocusKind,
+  type FocusMinutes,
+  type FocusState,
   buildTimeline,
   collectProduction,
   cook,
@@ -68,6 +82,10 @@ export interface DemoState {
   /** 제작·수리·강화 일지 */
   notes: CraftNote[];
   shelterLog: ShelterLogLine[];
+  /** 사람별 집중 기록 */
+  focus: Record<PlayerId, FocusState>;
+  /** 은신처 장식 (두 사람 공용) */
+  decor: DecorState;
 }
 
 const STORAGE_KEY = "remaining-road-demo-v5";
@@ -102,6 +120,8 @@ function initialState(): DemoState {
     reports: [],
     notes: [],
     shelterLog: [{ at: now, text: "버려진 와이너리의 지하 저장고에 짐을 풀었다. 들고 온 것을 한 선반에 모았다." }],
+    focus: { p1: emptyFocus(), p2: emptyFocus() },
+    decor: emptyDecor(),
   };
 }
 
@@ -111,7 +131,10 @@ function load(): DemoState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DemoState;
-      if (parsed.version === 5) return parsed;
+      // 집중과 장식이 없던 때의 저장도 그대로 이어서 쓴다
+      if (parsed.version === 5) {
+        return { ...parsed, focus: parsed.focus ?? { p1: emptyFocus(), p2: emptyFocus() }, decor: parsed.decor ?? emptyDecor() };
+      }
     }
   } catch {
     // 저장값이 깨졌으면 새로 시작한다
@@ -123,8 +146,35 @@ function pushLog(state: DemoState, lines: ShelterLogLine[]): ShelterLogLine[] {
   return [...lines, ...state.shelterLog].slice(0, LOG_LIMIT);
 }
 
-/** 시간이 흐른 만큼 시설 생산물을 거두고, 끝난 원정을 정산한다 */
 function settle(state: DemoState, now: number): DemoState {
+  return settleFocus(settleWorld(state, now), now);
+}
+
+/** 끝난 집중을 반영한다. 원정 중이면 귀환할 때까지 기다린다 (원정 결과가 캐릭터를 덮어쓰기 때문) */
+function settleFocus(state: DemoState, now: number): DemoState {
+  let next = state;
+  for (const pid of ["p1", "p2"] as const) {
+    const focus = finishFocus(next.focus[pid], now);
+    if (focus !== next.focus[pid]) next = { ...next, focus: { ...next.focus, [pid]: focus } };
+    if (focus.done.length === 0 || next.expeditions.some((e) => e.characterId === pid)) continue;
+    const out = claimFocus(focus, next.characters[pid], next.shelter);
+    const logs = out.rewards.map((r) => ({
+      at: r.focus.at,
+      text: `${josa(next.characters[pid].name, "이/가")} ${FOCUS_KINDS[r.focus.kind].chore} (${r.focus.minutes}분 집중${r.candles ? `, 양초 ${r.candles}` : ""}${r.loot.length ? `, ${lootText(r.loot)}` : ""})`,
+    })).reverse();
+    next = {
+      ...next,
+      focus: { ...next.focus, [pid]: out.state },
+      characters: { ...next.characters, [pid]: out.character },
+      shelter: out.shelter,
+      shelterLog: pushLog(next, logs),
+    };
+  }
+  return next;
+}
+
+/** 시간이 흐른 만큼 시설 생산물을 거두고, 끝난 원정을 정산한다 */
+function settleWorld(state: DemoState, now: number): DemoState {
   let next = state;
 
   const harvest = collectProduction(next.shelter, now);
@@ -382,6 +432,30 @@ export function useDemoGame() {
     [state],
   );
 
+  const beginFocus = useCallback((kind: FocusKind, minutes: FocusMinutes): ActionResult => {
+    const out = startFocus(state.focus[me], { id: newId("focus"), characterId: me, kind, minutes }, now);
+    if (!out.ok) return out;
+    setState((s) => ({ ...s, focus: { ...s.focus, [me]: out.state } }));
+    return { ok: true };
+  }, [state, me, now]);
+
+  const endFocus = useCallback(() => {
+    setState((s) => ({ ...s, focus: { ...s.focus, [me]: stopFocus(s.focus[me], Date.now() + s.clockOffset) } }));
+  }, [me]);
+
+  const buy = useCallback((id: string): ActionResult => {
+    const out = buyDecor(state.decor, state.focus[me].candles, id);
+    if (!out.ok) return out;
+    setState((s) => ({ ...s, decor: out.decor, focus: { ...s.focus, [me]: { ...s.focus[me], candles: out.candles } } }));
+    return { ok: true };
+  }, [state, me]);
+
+  const place = useCallback((slotId: string, id: string) => {
+    setState((s) => ({ ...s, decor: placeDecor(s.decor, slotId, id) ?? s.decor }));
+  }, []);
+
+  const takeDown = useCallback((id: string) => setState((s) => ({ ...s, decor: removeDecor(s.decor, id) })), []);
+
   const fastForward = useCallback((hours: number) => {
     setState((s) => ({ ...s, clockOffset: s.clockOffset + hours * HOUR_MS }));
   }, []);
@@ -405,11 +479,14 @@ export function useDemoGame() {
     partnerExpedition: state.expeditions.find((e) => e.characterId === partner) ?? null,
     reports: state.reports,
     notes: state.notes,
+    focus: state.focus[me],
+    decor: state.decor,
     /** 원정의 실시간 기록 (아직 공개되지 않은 줄 포함. 화면에서 시각으로 거른다) */
     timelineOf: (expeditionId: string) => state.pending[expeditionId]?.timeline ?? [],
     isAway,
     actions: {
       start, cookRecipe, eat: doEat, treat: doTreat, build, craft, equip, salvage, fastForward, switchPlayer, reset,
+      startFocus: beginFocus, stopFocus: endFocus, buyDecor: buy, placeDecor: place, removeDecor: takeDown,
     },
   };
 }
