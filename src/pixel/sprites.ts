@@ -1,28 +1,24 @@
-// 도트 그림: [색, x, y, 너비, 높이] 사각형을 순서대로 겹쳐 그린다. 좌표는 물건의 왼쪽 위 기준.
-export type Px = [string, number, number, number, number];
-const W = "#7a5230", D = "#4f3420", L = "#a57442", M = "#8b9096", K = "#2a2320", F = "#e8a33d", G = "#6f9a52";
+// 은신처 그림 불러오기. sprites/는 직접 그린 것(scripts/draw-sprites.py), people/는 그림팩 수정본.
+// people/는 재배포 금지라 저장소가 공개일 때는 비워 둔다. 없으면 사람만 안 그려진다.
+const files = import.meta.glob<string>("./{sprites,people}/*.png", { eager: true, query: "?url", import: "default" });
+const images = new Map<string, HTMLImageElement>();
 
-export const FACILITY_SPRITES: Record<string, { x: number; y: number; px: Px[] }> = {
-  bed: { x: 6, y: 50, px: [[D, 0, 2, 3, 20], [W, 3, 8, 31, 10], ["#d8cbb5", 3, 6, 9, 7], ["#8a4638", 12, 6, 22, 10], ["#a55a48", 12, 6, 22, 2], [D, 33, 6, 3, 16]] },
-  stove: { x: 50, y: 40, px: [[M, 7, -26, 4, 28], [K, 0, 2, 18, 22], [M, 0, 2, 18, 2], ["#16110f", 3, 9, 12, 9], [F, 5, 13, 8, 5], ["#f6d36b", 7, 14, 4, 4]] },
-  workbench: { x: 76, y: 46, px: [[L, 0, 4, 30, 4], [W, 2, 8, 3, 14], [W, 25, 8, 3, 14], [D, 5, 14, 20, 2], [M, 5, 1, 8, 3], [K, 8, -1, 2, 3], ["#b5563c", 19, 0, 6, 4]] },
-  infirmary: { x: 114, y: 38, px: [["#cfc6b6", 0, 0, 18, 28], ["#b3a893", 0, 13, 18, 2], ["#b8402f", 7, 3, 4, 8], ["#b8402f", 5, 5, 8, 4], [M, 8, 19, 2, 3]] },
-  rain_collector: { x: 142, y: 42, px: [["#4d6b7d", 0, 6, 14, 20], ["#7fb0c9", 1, 4, 12, 4], [K, 0, 12, 14, 1], [K, 0, 20, 14, 1], [M, 6, -40, 3, 40]] },
-  garden: { x: 64, y: 88, px: [[D, 0, 8, 44, 10], ["#3a271a", 2, 8, 40, 5], [G, 4, 2, 5, 7], ["#8fbf6f", 5, 0, 3, 4], [G, 14, 4, 5, 5], [G, 24, 1, 5, 8], ["#c8553d", 26, 3, 2, 2], [G, 34, 3, 5, 6], ["#8fbf6f", 35, 1, 3, 3]] },
-};
+export const spriteUrl = (name: string): string | undefined => files[`./sprites/${name}.png`] ?? files[`./people/${name}.png`];
 
-export const DECOR_SPRITES: Record<string, Px[]> = {
-  lantern: [[M, 5, 0, 2, 3], [K, 2, 3, 8, 11], [F, 3, 5, 6, 7], ["#fff0b0", 5, 7, 2, 4]],
-  map: [["#d9c59a", 0, 0, 18, 13], ["#b39a68", 0, 0, 18, 1], ["#b8402f", 3, 9, 3, 1], ["#b8402f", 6, 7, 3, 1], ["#b8402f", 9, 5, 3, 1], [K, 13, 3, 2, 2]],
-  shell: [["#2f5f8a", 0, 0, 14, 14], ["#f0c94e", 3, 3, 8, 6], ["#f0c94e", 5, 9, 4, 3], ["#b98f22", 5, 3, 1, 6], ["#b98f22", 8, 3, 1, 6]],
-  barrel: [[W, 1, 0, 14, 16], [L, 4, 0, 3, 16], [K, 0, 3, 16, 2], [K, 0, 11, 16, 2]],
-  books: [["#8a4638", 1, 12, 14, 4], ["#3f6a5c", 0, 8, 13, 4], ["#c29a4b", 2, 4, 12, 4], ["#efe4d4", 12, 9, 1, 2], ["#efe4d4", 13, 13, 2, 2]],
-  plant: [["#a5583a", 4, 10, 9, 7], ["#8a6238", 8, 4, 2, 6], [G, 2, 0, 6, 6], ["#8fbf6f", 7, -3, 7, 6], [G, 9, 3, 5, 4]],
-  radio: [[D, 0, 6, 16, 10], ["#c9b48a", 2, 8, 7, 6], [F, 11, 8, 3, 2], [M, 11, 12, 3, 2], [M, 13, -2, 1, 8]],
-};
+/** 모든 그림을 한 번만 읽는다 */
+export const loadSprites = (() => {
+  let ready: Promise<void> | null = null;
+  return () => (ready ??= Promise.all(Object.entries(files).map(([path, url]) => new Promise<void>((done) => {
+    const img = new Image();
+    img.onload = () => { images.set(path.split("/").pop()!.replace(".png", ""), img); done(); };
+    img.onerror = () => done();
+    img.src = url;
+  }))).then(() => undefined));
+})();
 
-/** 어른 두 사람: 의무병(긴 외투, 묶은 머리), 정비공(작업복, 모자) */
-export const PERSON_SPRITES: Record<"medic" | "mechanic", Px[]> = {
-  medic: [[K, 3, 0, 8, 5], [K, 10, 3, 3, 4], ["#d9a886", 4, 3, 6, 6], [K, 5, 5, 1, 1], [K, 8, 5, 1, 1], ["#e4dccb", 2, 9, 10, 15], ["#b8402f", 9, 11, 2, 2], ["#d9a886", 1, 19, 1, 3], ["#d9a886", 12, 19, 1, 3], ["#3b4a57", 4, 24, 2, 7], ["#3b4a57", 8, 24, 2, 7], [K, 3, 31, 3, 2], [K, 8, 31, 3, 2]],
-  mechanic: [["#6b5a34", 2, 0, 10, 3], ["#c68f6c", 4, 3, 6, 6], [K, 5, 5, 1, 1], [K, 8, 5, 1, 1], [D, 4, 8, 6, 1], ["#7a7f58", 1, 9, 12, 7], ["#465a70", 3, 11, 8, 12], ["#465a70", 3, 22, 3, 9], ["#465a70", 8, 22, 3, 9], ["#c68f6c", 1, 16, 2, 5], ["#c68f6c", 11, 16, 2, 5], [K, 2, 31, 4, 2], [K, 8, 31, 4, 2]],
+export const sprite = (name: string) => images.get(name);
+
+/** 시설 자리: 왼쪽 위 좌표 */
+export const FACILITY_SPOTS: Record<string, [number, number]> = {
+  bed: [8, 40], stove: [34, 30], workbench: [74, 36], infirmary: [114, 34], rain_collector: [166, 32], garden: [144, 112],
 };

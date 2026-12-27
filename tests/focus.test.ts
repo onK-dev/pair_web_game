@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buyDecor, claimFocus, createCharacter, DECOR, emptyDecor, emptyFocus, emptyShelter, finishFocus, focusLevel, MINUTE_MS, placeDecor, SLOTS, startFocus, stopFocus } from "../supabase/functions/_shared/game/index.ts";
-import { DECOR_SPRITES } from "../src/pixel/sprites";
+/// <reference types="vite/client" />
+const art = Object.keys(import.meta.glob("../src/pixel/sprites/*.png"));
 
 const begin = (minutes: 25 | 50 = 25) => { const o = startFocus(emptyFocus(), { id: "f1", characterId: "p1", kind: "study", minutes }, 0); if (!o.ok) throw new Error(); return o.state; };
 const me = () => ({ ...createCharacter("p1", "하린", "medic", 0), hp: 40 });
@@ -42,5 +43,5 @@ describe("꾸미기", () => {
     expect(placeDecor(d, "f1", "map")).toBeNull();
     expect(placeDecor(placeDecor(d, "w1", "map")!, "w2", "map")!.placed).toEqual({ w2: "map" });
   });
-  it("모든 장식에 그림과 자리가 있다", () => DECOR.forEach((d) => { expect(DECOR_SPRITES[d.id]).toBeDefined(); expect(SLOTS.some((s) => s.kind === d.slot)).toBe(true); }));
+  it("모든 장식에 그림과 자리가 있다", () => DECOR.forEach((d) => { expect(art).toContain(`../src/pixel/sprites/${d.id}.png`); expect(SLOTS.some((s) => s.kind === d.slot)).toBe(true); }));
 });

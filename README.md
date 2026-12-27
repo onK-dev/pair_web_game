@@ -53,7 +53,7 @@ supabase/functions/_shared/game/   게임 규칙 (브라우저와 서버가 함�
 supabase/functions/resolve-expeditions/   끝난 원정 정산 + Claude 탐사 일지 (5분마다 예약 실행)
 supabase/migrations/                      DB 테이블과 읽기 권한
 src/                                      화면 (React + Vite PWA)
-  pixel/sprites.ts                        도트 그림 (코드로 그린 사각형 목록)
+  pixel/                                  은신처 도트 그림 (sprites는 직접 그림, people은 팩 수정본이라 커밋 안 함)
   demo/useDemoGame.ts                     데모 모드 저장소 (localStorage)
 tests/                                    게임 규칙 테스트
 ```

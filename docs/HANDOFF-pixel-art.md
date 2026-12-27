@@ -2,11 +2,12 @@
 
 ## 들어간 것
 - `focus.ts`, `decor.ts`: 집중 보상과 장식 규칙. 테스트는 `tests/focus.test.ts`
-- `FocusTab.tsx`, `PixelRoom.tsx`: 집중 탭과 은신처 그림(캔버스 176x124)
-- `src/pixel/sprites.ts`: 코드로 그린 **임시 도트**. 전부 교체 대상
+- `PixelRoom.tsx`: 탑다운 은신처(캔버스 192x144). 밤 불빛, 사람 대기 동작
+- `src/pixel/sprites/`: 기준 팩의 색상표(53색)와 외곽선(#2c1d35)에 맞춰 **새로 그린** 방, 시설 6종, 장식 7종, 깔개. `python3 scripts/draw-sprites.py`로 다시 만든다(Pillow 필요)
+- `src/pixel/people/`: 팩 캐릭터의 색을 바꾼 `medic.png`, `mechanic.png`(13x16, 6프레임). **재배포 금지라 .gitignore로 막아 두었다.** 없으면 사람만 안 보인다
 
-## 다음 작업 1순위: 도트 교체
-사용자가 현재 도트의 품질에 불만이 있다. 그림팩을 정하기 전에는 임의로 다시 그리지 말고 먼저 확인받는다.
+## 다음 작업 1순위: 사용자 확인 뒤 도트 다듬기
+사용자가 새 그림을 보고 고칠 부분을 말하면 그것부터 고친다. 저장소를 비공개로 바꿨는지 확인한 뒤 `.gitignore`에서 people 줄을 지우고 커밋한다.
 
 **기준 팩(사용자 결정):** TheLazyStone, Post-Apocalypse Pixel Art
 https://thelazystone.itch.io/post-apocalypse-pixel-art-asset-pack (v1.1.2, 2.4MB)
@@ -23,6 +24,7 @@ https://thelazystone.itch.io/post-apocalypse-pixel-art-asset-pack (v1.1.2, 2.4MB
 5. 출처는 `docs/CREDITS.md`에 적는다. 두 사람은 모두 성인이다.
 
 참고용(섞지 않고 형태만 참고)
+- 농장, 주유소, 헛간 등 바깥 지역: https://ittaimanero.itch.io/zombie-apocalypse-tileset (개인·상업 가능, 수정 가능, 재배포 금지. 갈색 위주에 검은 외곽선이라 기준 팩과 색이 다르다)
 - 실내 가구, 탑다운: https://0-mem0ry.itch.io/post-apocalyptic-shelter-furniture-free
 - 은신처 구성: https://finuarts.itch.io/post-apocalyptic-shelter
 - 색상표: https://lospec.com/palette-list

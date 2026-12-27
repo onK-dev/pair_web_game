@@ -1,5 +1,5 @@
 // 은신처 꾸미기: 양초로 물건을 들이고, 정해진 자리에 놓는다. 새 물건은 DECOR에 한 줄 더하고
-// src/pixel/sprites.ts에 같은 id의 그림을 넣으면 된다.
+// src/pixel/sprites/에 같은 id의 PNG를 넣으면 된다.
 
 export type SlotKind = "wall" | "floor";
 
@@ -15,9 +15,10 @@ export const DECOR: DecorDef[] = [
   { id: "radio", name: "낡은 라디오", slot: "floor", candles: 4, description: "가끔 잡음 사이로 목소리가 들린다." },
 ];
 
+/** 장식 자리: 물건의 가운데 아래가 놓이는 점 (방은 192x144) */
 export const SLOTS: { id: string; kind: SlotKind; x: number; y: number }[] = [
-  { id: "w1", kind: "wall", x: 34, y: 12 }, { id: "w2", kind: "wall", x: 80, y: 12 }, { id: "w3", kind: "wall", x: 126, y: 12 },
-  { id: "f1", kind: "floor", x: 6, y: 90 }, { id: "f2", kind: "floor", x: 44, y: 94 }, { id: "f3", kind: "floor", x: 116, y: 94 }, { id: "f4", kind: "floor", x: 154, y: 90 },
+  { id: "w1", kind: "wall", x: 22, y: 31 }, { id: "w2", kind: "wall", x: 96, y: 31 }, { id: "w3", kind: "wall", x: 148, y: 31 },
+  { id: "f1", kind: "floor", x: 20, y: 104 }, { id: "f2", kind: "floor", x: 20, y: 137 }, { id: "f3", kind: "floor", x: 52, y: 137 }, { id: "f4", kind: "floor", x: 176, y: 104 },
 ];
 
 export interface DecorState { owned: string[]; placed: Record<string, string> }
